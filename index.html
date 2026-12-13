@@ -115,6 +115,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 <script>
 (() => {
 'use strict';
+const WORKER_SRC = "'use strict';\n// CarSorter rules engine. Pure logic, no drawing. Shared by the game and the Node tools.\n\n/** Direction vectors, index 0..7: up, up-right, right, down-right, down, down-left, left, up-left. */\nconst DIRS = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];\nconst COLOR_KEYS = ['r', 'o', 'y', 'g', 'c', 'b', 'p'];\n/** Seats by car length in cells. */\nconst SEATS_BY_LEN = { 2: 4, 3: 6, 4: 10 };\nconst QUEUE_SORT_SIZE = 12;\n\n/**\n * @typedef {{i:number,x:number,y:number,dir:number,len:number,seats:number,color:string,where:'lot'|'spot'|'gone',band:boolean}} Car\n * @typedef {{car:number,filled:number,order:number}} Spot\n * @typedef {{y:number,h:number,d:number}} Band\n * @typedef {{w:number,h:number,band:Band|null,cars:Car[],queue:string[],qi:number,spots:(Spot|null)[],exits:number,parkSeq:number,status:'play'|'won'|'lost'}} State\n * @typedef {{w:number,h:number,s:number,b?:number[]|null,c:string,q:string}} LevelData\n */\n\n/** Parse the compact car string \"x,y,dir,len,color;...\" */\nfunction parseCars(str) {\n  if (!str) return [];\n  return str.split(';').map((t, i) => {\n    const [x, y, dir, len, color] = t.split(',');\n    const L = +len;\n    return { i, x: +x, y: +y, dir: +dir, len: L, seats: SEATS_BY_LEN[L], color, where: 'lot', band: false };\n  });\n}\n\nfunction encodeCars(cars) {\n  return cars.map(c => [c.x, c.y, c.dir, c.len, c.color].join(',')).join(';');\n}\n\n/** @param {LevelData} lv @returns {State} */\nfunction createState(lv) {\n  const band = lv.b ? { y: lv.b[0], h: lv.b[1], d: lv.b[2] } : null;\n  const cars = parseCars(lv.c);\n  if (band) for (const c of cars) c.band = inBand(band, c);\n  return {\n    w: lv.w, h: lv.h, band, cars,\n    queue: lv.q.split(''), qi: 0,\n    spots: Array(lv.s).fill(null),\n    exits: 0, parkSeq: 0, status: 'play',\n  };\n}\n\nfunction inBand(band, c) {\n  if (!band) return false;\n  for (const [, y] of carCells(c)) if (y < band.y || y >= band.y + band.h) return false;\n  return true;\n}\n\n/** Cells of a car, back first. @param {{x:number,y:number,dir:number,len:number}} c */\nfunction carCells(c) {\n  const [dx, dy] = DIRS[c.dir];\n  const out = [];\n  for (let k = 0; k < c.len; k++) out.push([c.x + dx * k, c.y + dy * k]);\n  return out;\n}\n\n/** Occupancy grid of cars in the lot: car index or -1. */\nfunction buildGrid(st) {\n  const g = new Int16Array(st.w * st.h).fill(-1);\n  for (const c of st.cars) if (c.where === 'lot') for (const [x, y] of carCells(c)) g[y * st.w + x] = c.i;\n  return g;\n}\n\nfunction cellAt(st, g, x, y) {\n  if (x < 0 || y < 0 || x >= st.w || y >= st.h) return -2;\n  return g[y * st.w + x];\n}\n\n/**\n * Path from the car's front to the lot edge.\n * Blocked by any car on the path, or (diagonal moves) by cars on both cells beside a corner.\n * @returns {{ok:boolean, cells:number[][]}} cells = free cells passed before leaving or being blocked\n */\nfunction exitPath(st, c, g = buildGrid(st)) {\n  const [dx, dy] = DIRS[c.dir];\n  let x = c.x + dx * (c.len - 1), y = c.y + dy * (c.len - 1);\n  const cells = [];\n  for (;;) {\n    const nx = x + dx, ny = y + dy;\n    if (nx < 0 || ny < 0 || nx >= st.w || ny >= st.h) return { ok: true, cells };\n    if (g[ny * st.w + nx] >= 0) return { ok: false, cells };\n    if (dx && dy && cellAt(st, g, x + dx, y) >= 0 && cellAt(st, g, x, y + dy) >= 0) return { ok: false, cells };\n    cells.push([nx, ny]);\n    x = nx; y = ny;\n  }\n}\n\n/** Cells beside the internal corners of a diagonal car (must stay empty at rest). */\nfunction flankCells(c) {\n  const [dx, dy] = DIRS[c.dir];\n  if (!dx || !dy) return [];\n  const out = [];\n  for (let k = 0; k < c.len - 1; k++) {\n    const x = c.x + dx * k, y = c.y + dy * k;\n    out.push([x + dx, y], [x, y + dy]);\n  }\n  return out;\n}\n\nfunction freeSpot(st) { return st.spots.indexOf(null); }\n\nfunction canExit(st, c, g) { return c.where === 'lot' && exitPath(st, c, g).ok; }\n\n/** The conveyor runs all the time: move every car on it one cell. Returns the cars moved. */\nfunction shiftBand(st, steps = 1) {\n  const moved = [];\n  if (!st.band) return moved;\n  for (const o of st.cars) if (o.where === 'lot' && o.band) {\n    o.x = (((o.x + st.band.d * steps) % st.w) + st.w) % st.w;\n    moved.push(o.i);\n  }\n  return moved;\n}\n\nfunction hasMoveNow(st) {\n  const g = buildGrid(st);\n  for (const c of st.cars) if (c.where === 'lot' && exitPath(st, c, g).ok) return true;\n  return false;\n}\n\n/** True when some tap can still make progress, now or after waiting for the conveyor. */\nfunction hasMove(st) {\n  if (freeSpot(st) < 0) return false;\n  if (hasMoveNow(st)) return true;\n  if (!st.band || !st.cars.some(c => c.where === 'lot' && c.band)) return false;\n  const xs = st.cars.map(c => c.x);\n  let found = false;\n  for (let k = 1; k < st.w && !found; k++) { shiftBand(st); found = hasMoveNow(st); }\n  st.cars.forEach((c, i) => { c.x = xs[i]; });\n  return found;\n}\n\n/** Tap a car in the lot. Mutates state, returns events. */\nfunction tap(st, i) {\n  if (st.status !== 'play') return [];\n  const c = st.cars[i];\n  if (!c || c.where !== 'lot') return [];\n  const p = exitPath(st, c);\n  if (!p.ok) return [{ t: 'bump', car: i, dist: p.cells.length }];\n  const si = freeSpot(st);\n  if (si < 0) return [{ t: 'refuse', car: i }];\n  return driveOut(st, c, si, p.cells, 'drive');\n}\n\n/** Lift booster: any lot car straight to a free spot. */\nfunction lift(st, i) {\n  if (st.status !== 'play') return [];\n  const c = st.cars[i];\n  if (!c || c.where !== 'lot') return [];\n  const si = freeSpot(st);\n  if (si < 0) return [];\n  return driveOut(st, c, si, [], 'lift');\n}\n\nfunction driveOut(st, c, si, cells, via) {\n  /** @type {any[]} */\n  const ev = [{ t: 'exit', car: c.i, spot: si, cells, via, from: { x: c.x, y: c.y } }];\n  c.where = 'spot';\n  st.spots[si] = { car: c.i, filled: 0, order: st.parkSeq++ };\n  st.exits++;\n  ev.push(...board(st));\n  ev.push(...endCheck(st));\n  return ev;\n}\n\n/** Board passengers while the front of the queue matches a parked car. */\nfunction board(st) {\n  const ev = [];\n  while (st.qi < st.queue.length) {\n    const col = st.queue[st.qi];\n    let best = -1;\n    for (let s = 0; s < st.spots.length; s++) {\n      const sp = st.spots[s];\n      if (!sp) continue;\n      const c = st.cars[sp.car];\n      if (c.color === col && sp.filled < c.seats && (best < 0 || sp.order < st.spots[best].order)) best = s;\n    }\n    if (best < 0) break;\n    const sp = st.spots[best];\n    const c = st.cars[sp.car];\n    sp.filled++;\n    ev.push({ t: 'board', car: c.i, spot: best, seat: sp.filled - 1, color: col, qi: st.qi });\n    st.qi++;\n    if (sp.filled === c.seats) {\n      c.where = 'gone';\n      st.spots[best] = null;\n      ev.push({ t: 'leave', car: c.i, spot: best });\n    }\n  }\n  return ev;\n}\n\nfunction endCheck(st) {\n  if (st.qi >= st.queue.length) { st.status = 'won'; return [{ t: 'win' }]; }\n  if (!hasMove(st)) { st.status = 'lost'; return [{ t: 'lose' }]; }\n  st.status = 'play';\n  return [];\n}\n\n/** Extra spot / Rescue. */\nfunction addSpot(st) {\n  st.spots.push(null);\n  /** @type {any[]} */\n  const ev = [{ t: 'addSpot', spot: st.spots.length - 1 }];\n  if (st.status === 'lost') ev.push(...endCheck(st));\n  return ev;\n}\n\n/** Regroup the next passengers by colour, colours of parked cars first. */\nfunction sortQueue(st) {\n  if (st.status !== 'play') return [];\n  const seg = st.queue.slice(st.qi, st.qi + QUEUE_SORT_SIZE);\n  const order = [];\n  const parked = st.spots.filter(Boolean).sort((a, b) => a.order - b.order);\n  for (const sp of parked) {\n    const col = st.cars[sp.car].color;\n    if (!order.includes(col) && seg.includes(col)) order.push(col);\n  }\n  for (const col of seg) if (!order.includes(col)) order.push(col);\n  const sorted = [];\n  for (const col of order) for (const q of seg) if (q === col) sorted.push(q);\n  st.queue.splice(st.qi, sorted.length, ...sorted);\n  /** @type {any[]} */\n  const ev = [{ t: 'sort', from: st.qi, colors: sorted }];\n  ev.push(...board(st));\n  ev.push(...endCheck(st));\n  return ev;\n}\n\nfunction cloneState(st) {\n  return {\n    ...st,\n    band: st.band ? { ...st.band } : null,\n    cars: st.cars.map(c => ({ ...c })),\n    queue: st.queue.slice(),\n    spots: st.spots.map(s => (s ? { ...s } : null)),\n  };\n}\n\n/** Level sanity: passengers per colour equal seats per colour, cars inside lot, no overlaps. */\nfunction validateLevel(lv) {\n  const st = createState(lv);\n  const errs = [];\n  const seats = {}, pass = {};\n  for (const c of st.cars) seats[c.color] = (seats[c.color] || 0) + c.seats;\n  for (const q of st.queue) pass[q] = (pass[q] || 0) + 1;\n  for (const k of new Set([...Object.keys(seats), ...Object.keys(pass)]))\n    if ((seats[k] || 0) !== (pass[k] || 0)) errs.push(`colour ${k}: ${seats[k] || 0} seats vs ${pass[k] || 0} passengers`);\n  const g = new Int16Array(st.w * st.h).fill(-1);\n  for (const c of st.cars) for (const [x, y] of carCells(c)) {\n    if (x < 0 || y < 0 || x >= st.w || y >= st.h) { errs.push(`car ${c.i} outside lot`); continue; }\n    if (g[y * st.w + x] >= 0) errs.push(`car ${c.i} overlaps car ${g[y * st.w + x]}`);\n    g[y * st.w + x] = c.i;\n  }\n  for (const c of st.cars) for (const [x, y] of flankCells(c)) {\n    const o = cellAt(st, g, x, y);\n    if (o >= 0) errs.push(`car ${o} sits beside diagonal car ${c.i}`);\n  }\n  if (st.band) for (const c of st.cars) {\n    const cells = carCells(c);\n    const inside = cells.filter(([, y]) => y >= st.band.y && y < st.band.y + st.band.h).length;\n    if (inside && inside !== cells.length) errs.push(`car ${c.i} is partly on the conveyor`);\n    if (inside && c.dir !== 0 && c.dir !== 4) errs.push(`conveyor car ${c.i} must face up or down`);\n  }\n  return errs;\n}\n\n/** Play a fixed order of car taps, letting the conveyor move one cell between taps; true if it wins. */\nfunction playOrder(lv, order) {\n  const st = createState(lv);\n  let first = true;\n  for (const i of order) {\n    if (!first) shiftBand(st);\n    first = false;\n    const ev = tap(st, i);\n    if (!ev.some(e => e.t === 'exit')) return false;\n    if (st.status !== 'play') break;\n  }\n  return st.status === 'won';\n}\n\n// Level generator, shared by the Node tool (tools/gen.mjs) and endless mode in the browser.\n// Builds each lot backwards (so a removal order always exists), writes the passenger queue from\n// that order, proves it by playing it, then rates difficulty with simulated players.\n\nfunction rngFrom(seed) {\n  let a = seed >>> 0;\n  return () => {\n    a = (a + 0x6D2B79F5) >>> 0;\n    let t = a;\n    t = Math.imul(t ^ (t >>> 15), t | 1);\n    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);\n    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n  };\n}\nconst pick = (r, arr) => arr[Math.floor(r() * arr.length)];\nfunction shuffle(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }\nfunction weighted(r, w) { // w: {key: weight}\n  let tot = 0; for (const k in w) tot += w[k];\n  let x = r() * tot; for (const k in w) { x -= w[k]; if (x <= 0) return k; }\n  return Object.keys(w)[0];\n}\n\n/** Level parameters by level number. Difficulty climbs quickly over the first ten levels. */\nfunction paramsFor(L) {\n  const early = Math.min(1, Math.max(0, (L - 3) / 7));   // 0 at L3 → 1 at L10\n  const t = Math.min(1, Math.max(0, (L - 10) / 50));     // 0 at L10 → 1 at L60\n  const x = Math.min(1, Math.max(0, (L - 60) / 20));     // expert stretch L60 → L80\n  const hard = L % 10 === 0 && L >= 10;\n  const afterHard = L % 10 === 1 && L >= 11;\n  const p = {\n    w: L < 11 ? 7 : L < 31 ? 8 : 9,\n    h: L < 11 ? 10 : L < 31 ? 11 : 12,\n    n: Math.round(L < 11 ? 9 + early * 6 : 15 + t * 10 + x * 2),\n    k: L < 4 ? 3 : L < 7 ? 4 : L < 15 ? 5 : L < 31 ? 6 : 7,\n    sizes: L < 6 ? { 2: 5, 3: 3, 4: 1 } : { 2: 5, 3: 4, 4: 2 },\n    pDiag: L < 11 ? 0 : L === 11 ? 0.35 : 0.22,\n    band: L === 20 || (L > 20 && (L % 3 === 2 || L % 7 === 0)),\n    pPark: 0.4 + 0.12 * early + 0.1 * t + 0.05 * x,\n    stick: 0.6 - 0.2 * early - 0.15 * t - 0.05 * x,\n    blockBias: 1.5 + 1 * early + 0.5 * t,\n    target: L < 11 ? 0.6 - 0.25 * early : 0.35 - 0.2 * t - 0.05 * x,\n    randCap: L < 4 ? 1 : L < 11 ? 0.45 - 0.2 * early : 0.2,\n    bandCars: L < 30 ? 3 : 4,\n  };\n  if (hard) { p.target = Math.max(0.04, p.target - 0.15); p.n += 2; p.pPark += 0.08; p.stick -= 0.08; }\n  if (afterHard) { p.target += 0.15; p.n -= 2; }\n  if (L === 20) { p.n = 14; p.k = 5; p.pDiag = 0; p.target = 0.45; }\n  if (L === 11) { p.target = 0.4; }\n  return p;\n}\n\nconst TUTORIAL = {\n  1: { w: 5, h: 6, n: 3, k: 2, sizes: { 2: 1 }, pDiag: 0, band: false, pPark: 0.0, stick: 1, blockBias: 0, target: 1, randCap: 1 },\n  2: { w: 6, h: 8, n: 6, k: 3, sizes: { 2: 3, 3: 1 }, pDiag: 0, band: false, pPark: 0.3, stick: 0.75, blockBias: 3, target: 0.75, randCap: 1 },\n};\n\nfunction bandFor(p, r) {\n  if (!p.band) return null;\n  const y = Math.floor(p.h / 2) - 1;\n  return { y, h: 3, d: r() < 0.5 ? 1 : -1 };\n}\n\nfunction cellsInBand(band, cells) {\n  if (!band) return 0;\n  return cells.filter(([, y]) => y >= band.y && y < band.y + band.h).length;\n}\n\n/** Place cars backwards. Returns cars in removal order (index 0 leaves first). */\nfunction placeCars(p, r, band) {\n  const placed = []; // placement order (last placed leaves first)\n  const st = { w: p.w, h: p.h, cars: placed, band };\n  let fails = 0;\n  while (placed.length < p.n && fails < 40) {\n    // Going back one exit in time: conveyor cars move one cell against the belt.\n    if (band && placed.length) for (const c of placed) if (c.band) c.x = (c.x - band.d + p.w) % p.w;\n    const g = buildGrid(st);\n    const reserved = new Set();\n    for (const c of placed) for (const [x, y] of flankCells(c)) reserved.add(y * p.w + x);\n    const needs = placed.map(c => exitPath(st, c, g).cells.map(([x, y]) => y * p.w + x));\n    const cands = [];\n    for (let a = 0; a < 120 && cands.length < 14; a++) {\n      let len = +weighted(r, p.sizes);\n      const diag = r() < p.pDiag;\n      let dir = diag ? pick(r, [1, 3, 5, 7]) : pick(r, [0, 2, 4, 6]);\n      let y = Math.floor(r() * p.h);\n      const bandCount = placed.filter(o => o.band).length;\n      if (band && bandCount < p.bandCars && r() < 0.6) { // aim a car at the conveyor\n        len = r() < 0.6 ? 2 : 3;\n        dir = r() < 0.5 ? 0 : 4;\n        y = band.y + Math.floor(r() * (band.h - len + 1));\n        if (dir === 0) y += len - 1; // back end is the bottom cell when facing up\n      }\n      const c = { i: placed.length, x: Math.floor(r() * p.w), y, dir, len, seats: SEATS_BY_LEN[len], color: 'r', where: 'lot', band: false };\n      const cells = carCells(c);\n      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= p.w || y >= p.h || g[y * p.w + x] >= 0 || reserved.has(y * p.w + x))) continue;\n      const nb = cellsInBand(band, cells);\n      if (nb && (nb !== cells.length || (dir !== 0 && dir !== 4))) continue;\n      c.band = nb > 0;\n      if (flankCells(c).some(([x, y]) => x >= 0 && y >= 0 && x < p.w && y < p.h && g[y * p.w + x] >= 0)) continue;\n      if (!exitPath(st, c, g).ok) continue;\n      const set = new Set(cells.map(([x, y]) => y * p.w + x));\n      let score = 0;\n      for (const nd of needs) if (nd.some(k => set.has(k))) score++;\n      cands.push({ c, score });\n    }\n    if (!cands.length) { fails++; if (band && placed.length) for (const c of placed) if (c.band) c.x = (c.x + band.d) % p.w; continue; }\n    const ws = cands.map(o => Math.pow(1 + o.score, p.blockBias));\n    let x = r() * ws.reduce((s, v) => s + v, 0), chosen = cands[0];\n    for (let k = 0; k < cands.length; k++) { x -= ws[k]; if (x <= 0) { chosen = cands[k]; break; } }\n    placed.push(chosen.c);\n    fails = 0;\n  }\n  const order = placed.slice().reverse();\n  order.forEach((c, i) => { c.i = i; });\n  return order;\n}\n\nfunction colourCars(cars, p, r) {\n  const cols = shuffle(r, COLOR_KEYS.slice()).slice(0, p.k);\n  const bag = [];\n  while (bag.length < cars.length) bag.push(...shuffle(r, cols.slice()));\n  shuffle(r, bag.length > cars.length ? bag.slice(0, cars.length) : bag).forEach((col, i) => { cars[i].color = col; });\n  // make sure every chosen colour appears at least once is not required\n}\n\n/** Write the queue so that tapping cars in index order wins with `spots` spots. */\nfunction makeQueue(cars, spots, p, r) {\n  const parked = []; // {car, left, order}\n  let next = 0, seq = 0, last = null;\n  const q = [];\n  while (next < cars.length || parked.length) {\n    const canPark = next < cars.length && parked.length < spots;\n    if (!parked.length || (canPark && r() < p.pPark)) {\n      const c = cars[next++];\n      parked.push({ car: c, left: c.seats, order: seq++ });\n      continue;\n    }\n    let col;\n    const cols = parked.map(o => o.car.color);\n    if (last && cols.includes(last) && r() < p.stick) col = last;\n    else {\n      const w = {};\n      for (const o of parked) w[o.car.color] = (w[o.car.color] || 0) + o.left;\n      col = weighted(r, w);\n    }\n    q.push(col); last = col;\n    let best = null;\n    for (const o of parked) if (o.car.color === col && (!best || o.order < best.order)) best = o;\n    best.left--;\n    if (!best.left) parked.splice(parked.indexOf(best), 1);\n  }\n  return q.join('');\n}\n\n/** Simulated players. smart = prefers cars whose colour is coming up soon; both may wait for the conveyor. */\nfunction playouts(lv, n, smartness, r) {\n  const base = createState(lv);\n  let wins = 0;\n  for (let k = 0; k < n; k++) {\n    const st = cloneState(base);\n    for (let guard = 0; guard < 400 && st.status === 'play'; guard++) {\n      if (freeSpot(st) < 0) break;\n      const offsets = st.band ? st.w : 1;\n      const smart = r() < smartness;\n      const soon = st.queue.slice(st.qi, st.qi + 4);\n      const parkedCols = new Set(st.spots.filter(Boolean).map(s => st.cars[s.car].color));\n      const want = soon.find(col => !parkedCols.has(col));\n      let pickCar = null, any = [];\n      const start = Math.floor(r() * offsets);\n      for (let o = 0; o < offsets; o++) {\n        if (o) shiftBand(st);\n        const g = buildGrid(st);\n        const ok = st.cars.filter(c => c.where === 'lot' && exitPath(st, c, g).ok);\n        if (!ok.length) continue;\n        if (o === start || !any.length) any = ok.map(c => ({ c, o }));\n        if (smart && !pickCar) {\n          const good = want ? ok.filter(c => c.color === want) : ok.filter(c => soon.includes(c.color));\n          if (good.length) pickCar = { c: pick(r, good), o };\n        }\n      }\n      if (st.band) shiftBand(st); // back to where we started (offsets steps = full turn)\n      const choice = pickCar || (any.length ? pick(r, any) : null);\n      if (!choice) break;\n      if (st.band) shiftBand(st, choice.o);\n      tap(st, choice.c.i);\n    }\n    if (st.status === 'won') wins++;\n  }\n  return wins / n;\n}\n\n/** Try several seeded candidates; keep the one whose simulated win rate is nearest the target. */\nfunction searchLevel(p, seedOf, rrSeedOf, tries, nSmart, nRand, check) {\n  let best = null;\n  for (let t = 0; t < tries; t++) {\n    const r = rngFrom(seedOf(t));\n    const band = bandFor(p, r);\n    const cars = placeCars(p, r, band);\n    if (cars.length < Math.max(3, p.n - 3)) continue;\n    if (band && cars.filter(c => c.band).length < p.bandCars) continue;\n    colourCars(cars, p, r);\n    const lv = { w: p.w, h: p.h, s: 4, b: band ? [band.y, band.h, band.d] : null, c: encodeCars(cars), q: '' };\n    lv.q = makeQueue(createState({ ...lv, q: '' }).cars, 4, p, r);\n    if (validateLevel(lv).length) continue;\n    if (!playOrder(lv, cars.map(c => c.i))) continue;\n    const blockers = countBlocked(lv);\n    if (!check(cars, blockers)) continue;\n    const rr = rngFrom(rrSeedOf(t));\n    const rand = playouts(lv, nRand, 0, rr);\n    const win = 0.6 * playouts(lv, nSmart, 0.85, rr) + 0.4 * rand;\n    const score = Math.abs(win - p.target) + 2 * Math.max(0, rand - p.randCap) - 0.002 * cars.length;\n    if (!best || score < best.score) best = { lv, score, win, rand, blockers };\n  }\n  return best;\n}\n\n/** A main level. Same seeds as the shipped levels. */\nfunction generate(L, seedBase = 1000) {\n  const p = TUTORIAL[L] || paramsFor(L);\n  return searchLevel(p, t => seedBase * 7919 + L * 131 + t, t => L * 17 + t, L <= 2 ? 30 : 60, 140, 120,\n    (cars, blockers) => !(L === 3 && !cars.some(c => c.len === 4)) && !(L === 1 && blockers));\n}\n\n/** Endless level k: starts near level 30 difficulty, reaches the expert levels by k = 50, then varies. */\nfunction endlessParams(k) {\n  let vL = k <= 50 ? Math.min(79, 30 + Math.round(k * 0.62)) : 61 + ((k * 7) % 19);\n  while (vL % 10 === 0 || vL % 10 === 1) vL++;\n  const p = { ...paramsFor(vL) };\n  if (k % 10 === 0) { p.target = Math.max(0.04, p.target - 0.12); p.n += 2; p.pPark += 0.08; p.stick -= 0.08; }\n  if (k % 10 === 1 && k > 1) { p.target += 0.12; p.n -= 2; }\n  p.band = k % 3 === 0;\n  p.bandCars = 4;\n  return p;\n}\n\n/** The same k always gives the same level. */\nfunction generateEndless(k) {\n  const p = endlessParams(k);\n  let b = searchLevel(p, t => 900001 + k * 7919 + t, t => 40000 + k * 17 + t, 12, 50, 40, () => true);\n  if (!b) b = searchLevel(p, t => 950001 + k * 7919 + t, t => 60000 + k * 17 + t, 40, 30, 20, () => true);\n  return b ? b.lv : null;\n}\n\nfunction countBlocked(lv) {\n  const st = createState(lv);\n  const g = buildGrid(st);\n  return st.cars.filter(c => !exitPath(st, c, g).ok).length;\n}\n\nonmessage = e => { const k = e.data.k; postMessage({ k, lv: generateEndless(k) }); };\n";
 // ---- engine.js ----
 // CarSorter rules engine. Pure logic, no drawing. Shared by the game and the Node tools.
 
@@ -399,6 +400,256 @@ function playOrder(lv, order) {
   return st.status === 'won';
 }
 
+// ---- gen.js ----
+// Level generator, shared by the Node tool (tools/gen.mjs) and endless mode in the browser.
+// Builds each lot backwards (so a removal order always exists), writes the passenger queue from
+// that order, proves it by playing it, then rates difficulty with simulated players.
+
+function rngFrom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
+function shuffle(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function weighted(r, w) { // w: {key: weight}
+  let tot = 0; for (const k in w) tot += w[k];
+  let x = r() * tot; for (const k in w) { x -= w[k]; if (x <= 0) return k; }
+  return Object.keys(w)[0];
+}
+
+/** Level parameters by level number. Difficulty climbs quickly over the first ten levels. */
+function paramsFor(L) {
+  const early = Math.min(1, Math.max(0, (L - 3) / 7));   // 0 at L3 → 1 at L10
+  const t = Math.min(1, Math.max(0, (L - 10) / 50));     // 0 at L10 → 1 at L60
+  const x = Math.min(1, Math.max(0, (L - 60) / 20));     // expert stretch L60 → L80
+  const hard = L % 10 === 0 && L >= 10;
+  const afterHard = L % 10 === 1 && L >= 11;
+  const p = {
+    w: L < 11 ? 7 : L < 31 ? 8 : 9,
+    h: L < 11 ? 10 : L < 31 ? 11 : 12,
+    n: Math.round(L < 11 ? 9 + early * 6 : 15 + t * 10 + x * 2),
+    k: L < 4 ? 3 : L < 7 ? 4 : L < 15 ? 5 : L < 31 ? 6 : 7,
+    sizes: L < 6 ? { 2: 5, 3: 3, 4: 1 } : { 2: 5, 3: 4, 4: 2 },
+    pDiag: L < 11 ? 0 : L === 11 ? 0.35 : 0.22,
+    band: L === 20 || (L > 20 && (L % 3 === 2 || L % 7 === 0)),
+    pPark: 0.4 + 0.12 * early + 0.1 * t + 0.05 * x,
+    stick: 0.6 - 0.2 * early - 0.15 * t - 0.05 * x,
+    blockBias: 1.5 + 1 * early + 0.5 * t,
+    target: L < 11 ? 0.6 - 0.25 * early : 0.35 - 0.2 * t - 0.05 * x,
+    randCap: L < 4 ? 1 : L < 11 ? 0.45 - 0.2 * early : 0.2,
+    bandCars: L < 30 ? 3 : 4,
+  };
+  if (hard) { p.target = Math.max(0.04, p.target - 0.15); p.n += 2; p.pPark += 0.08; p.stick -= 0.08; }
+  if (afterHard) { p.target += 0.15; p.n -= 2; }
+  if (L === 20) { p.n = 14; p.k = 5; p.pDiag = 0; p.target = 0.45; }
+  if (L === 11) { p.target = 0.4; }
+  return p;
+}
+
+const TUTORIAL = {
+  1: { w: 5, h: 6, n: 3, k: 2, sizes: { 2: 1 }, pDiag: 0, band: false, pPark: 0.0, stick: 1, blockBias: 0, target: 1, randCap: 1 },
+  2: { w: 6, h: 8, n: 6, k: 3, sizes: { 2: 3, 3: 1 }, pDiag: 0, band: false, pPark: 0.3, stick: 0.75, blockBias: 3, target: 0.75, randCap: 1 },
+};
+
+function bandFor(p, r) {
+  if (!p.band) return null;
+  const y = Math.floor(p.h / 2) - 1;
+  return { y, h: 3, d: r() < 0.5 ? 1 : -1 };
+}
+
+function cellsInBand(band, cells) {
+  if (!band) return 0;
+  return cells.filter(([, y]) => y >= band.y && y < band.y + band.h).length;
+}
+
+/** Place cars backwards. Returns cars in removal order (index 0 leaves first). */
+function placeCars(p, r, band) {
+  const placed = []; // placement order (last placed leaves first)
+  const st = { w: p.w, h: p.h, cars: placed, band };
+  let fails = 0;
+  while (placed.length < p.n && fails < 40) {
+    // Going back one exit in time: conveyor cars move one cell against the belt.
+    if (band && placed.length) for (const c of placed) if (c.band) c.x = (c.x - band.d + p.w) % p.w;
+    const g = buildGrid(st);
+    const reserved = new Set();
+    for (const c of placed) for (const [x, y] of flankCells(c)) reserved.add(y * p.w + x);
+    const needs = placed.map(c => exitPath(st, c, g).cells.map(([x, y]) => y * p.w + x));
+    const cands = [];
+    for (let a = 0; a < 120 && cands.length < 14; a++) {
+      let len = +weighted(r, p.sizes);
+      const diag = r() < p.pDiag;
+      let dir = diag ? pick(r, [1, 3, 5, 7]) : pick(r, [0, 2, 4, 6]);
+      let y = Math.floor(r() * p.h);
+      const bandCount = placed.filter(o => o.band).length;
+      if (band && bandCount < p.bandCars && r() < 0.6) { // aim a car at the conveyor
+        len = r() < 0.6 ? 2 : 3;
+        dir = r() < 0.5 ? 0 : 4;
+        y = band.y + Math.floor(r() * (band.h - len + 1));
+        if (dir === 0) y += len - 1; // back end is the bottom cell when facing up
+      }
+      const c = { i: placed.length, x: Math.floor(r() * p.w), y, dir, len, seats: SEATS_BY_LEN[len], color: 'r', where: 'lot', band: false };
+      const cells = carCells(c);
+      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= p.w || y >= p.h || g[y * p.w + x] >= 0 || reserved.has(y * p.w + x))) continue;
+      const nb = cellsInBand(band, cells);
+      if (nb && (nb !== cells.length || (dir !== 0 && dir !== 4))) continue;
+      c.band = nb > 0;
+      if (flankCells(c).some(([x, y]) => x >= 0 && y >= 0 && x < p.w && y < p.h && g[y * p.w + x] >= 0)) continue;
+      if (!exitPath(st, c, g).ok) continue;
+      const set = new Set(cells.map(([x, y]) => y * p.w + x));
+      let score = 0;
+      for (const nd of needs) if (nd.some(k => set.has(k))) score++;
+      cands.push({ c, score });
+    }
+    if (!cands.length) { fails++; if (band && placed.length) for (const c of placed) if (c.band) c.x = (c.x + band.d) % p.w; continue; }
+    const ws = cands.map(o => Math.pow(1 + o.score, p.blockBias));
+    let x = r() * ws.reduce((s, v) => s + v, 0), chosen = cands[0];
+    for (let k = 0; k < cands.length; k++) { x -= ws[k]; if (x <= 0) { chosen = cands[k]; break; } }
+    placed.push(chosen.c);
+    fails = 0;
+  }
+  const order = placed.slice().reverse();
+  order.forEach((c, i) => { c.i = i; });
+  return order;
+}
+
+function colourCars(cars, p, r) {
+  const cols = shuffle(r, COLOR_KEYS.slice()).slice(0, p.k);
+  const bag = [];
+  while (bag.length < cars.length) bag.push(...shuffle(r, cols.slice()));
+  shuffle(r, bag.length > cars.length ? bag.slice(0, cars.length) : bag).forEach((col, i) => { cars[i].color = col; });
+  // make sure every chosen colour appears at least once is not required
+}
+
+/** Write the queue so that tapping cars in index order wins with `spots` spots. */
+function makeQueue(cars, spots, p, r) {
+  const parked = []; // {car, left, order}
+  let next = 0, seq = 0, last = null;
+  const q = [];
+  while (next < cars.length || parked.length) {
+    const canPark = next < cars.length && parked.length < spots;
+    if (!parked.length || (canPark && r() < p.pPark)) {
+      const c = cars[next++];
+      parked.push({ car: c, left: c.seats, order: seq++ });
+      continue;
+    }
+    let col;
+    const cols = parked.map(o => o.car.color);
+    if (last && cols.includes(last) && r() < p.stick) col = last;
+    else {
+      const w = {};
+      for (const o of parked) w[o.car.color] = (w[o.car.color] || 0) + o.left;
+      col = weighted(r, w);
+    }
+    q.push(col); last = col;
+    let best = null;
+    for (const o of parked) if (o.car.color === col && (!best || o.order < best.order)) best = o;
+    best.left--;
+    if (!best.left) parked.splice(parked.indexOf(best), 1);
+  }
+  return q.join('');
+}
+
+/** Simulated players. smart = prefers cars whose colour is coming up soon; both may wait for the conveyor. */
+function playouts(lv, n, smartness, r) {
+  const base = createState(lv);
+  let wins = 0;
+  for (let k = 0; k < n; k++) {
+    const st = cloneState(base);
+    for (let guard = 0; guard < 400 && st.status === 'play'; guard++) {
+      if (freeSpot(st) < 0) break;
+      const offsets = st.band ? st.w : 1;
+      const smart = r() < smartness;
+      const soon = st.queue.slice(st.qi, st.qi + 4);
+      const parkedCols = new Set(st.spots.filter(Boolean).map(s => st.cars[s.car].color));
+      const want = soon.find(col => !parkedCols.has(col));
+      let pickCar = null, any = [];
+      const start = Math.floor(r() * offsets);
+      for (let o = 0; o < offsets; o++) {
+        if (o) shiftBand(st);
+        const g = buildGrid(st);
+        const ok = st.cars.filter(c => c.where === 'lot' && exitPath(st, c, g).ok);
+        if (!ok.length) continue;
+        if (o === start || !any.length) any = ok.map(c => ({ c, o }));
+        if (smart && !pickCar) {
+          const good = want ? ok.filter(c => c.color === want) : ok.filter(c => soon.includes(c.color));
+          if (good.length) pickCar = { c: pick(r, good), o };
+        }
+      }
+      if (st.band) shiftBand(st); // back to where we started (offsets steps = full turn)
+      const choice = pickCar || (any.length ? pick(r, any) : null);
+      if (!choice) break;
+      if (st.band) shiftBand(st, choice.o);
+      tap(st, choice.c.i);
+    }
+    if (st.status === 'won') wins++;
+  }
+  return wins / n;
+}
+
+/** Try several seeded candidates; keep the one whose simulated win rate is nearest the target. */
+function searchLevel(p, seedOf, rrSeedOf, tries, nSmart, nRand, check) {
+  let best = null;
+  for (let t = 0; t < tries; t++) {
+    const r = rngFrom(seedOf(t));
+    const band = bandFor(p, r);
+    const cars = placeCars(p, r, band);
+    if (cars.length < Math.max(3, p.n - 3)) continue;
+    if (band && cars.filter(c => c.band).length < p.bandCars) continue;
+    colourCars(cars, p, r);
+    const lv = { w: p.w, h: p.h, s: 4, b: band ? [band.y, band.h, band.d] : null, c: encodeCars(cars), q: '' };
+    lv.q = makeQueue(createState({ ...lv, q: '' }).cars, 4, p, r);
+    if (validateLevel(lv).length) continue;
+    if (!playOrder(lv, cars.map(c => c.i))) continue;
+    const blockers = countBlocked(lv);
+    if (!check(cars, blockers)) continue;
+    const rr = rngFrom(rrSeedOf(t));
+    const rand = playouts(lv, nRand, 0, rr);
+    const win = 0.6 * playouts(lv, nSmart, 0.85, rr) + 0.4 * rand;
+    const score = Math.abs(win - p.target) + 2 * Math.max(0, rand - p.randCap) - 0.002 * cars.length;
+    if (!best || score < best.score) best = { lv, score, win, rand, blockers };
+  }
+  return best;
+}
+
+/** A main level. Same seeds as the shipped levels. */
+function generate(L, seedBase = 1000) {
+  const p = TUTORIAL[L] || paramsFor(L);
+  return searchLevel(p, t => seedBase * 7919 + L * 131 + t, t => L * 17 + t, L <= 2 ? 30 : 60, 140, 120,
+    (cars, blockers) => !(L === 3 && !cars.some(c => c.len === 4)) && !(L === 1 && blockers));
+}
+
+/** Endless level k: starts near level 30 difficulty, reaches the expert levels by k = 50, then varies. */
+function endlessParams(k) {
+  let vL = k <= 50 ? Math.min(79, 30 + Math.round(k * 0.62)) : 61 + ((k * 7) % 19);
+  while (vL % 10 === 0 || vL % 10 === 1) vL++;
+  const p = { ...paramsFor(vL) };
+  if (k % 10 === 0) { p.target = Math.max(0.04, p.target - 0.12); p.n += 2; p.pPark += 0.08; p.stick -= 0.08; }
+  if (k % 10 === 1 && k > 1) { p.target += 0.12; p.n -= 2; }
+  p.band = k % 3 === 0;
+  p.bandCars = 4;
+  return p;
+}
+
+/** The same k always gives the same level. */
+function generateEndless(k) {
+  const p = endlessParams(k);
+  let b = searchLevel(p, t => 900001 + k * 7919 + t, t => 40000 + k * 17 + t, 12, 50, 40, () => true);
+  if (!b) b = searchLevel(p, t => 950001 + k * 7919 + t, t => 60000 + k * 17 + t, 40, 30, 20, () => true);
+  return b ? b.lv : null;
+}
+
+function countBlocked(lv) {
+  const st = createState(lv);
+  const g = buildGrid(st);
+  return st.cars.filter(c => !exitPath(st, c, g).ok).length;
+}
+
 // ---- levels.js ----
 // Generated by tools/gen.mjs. Do not edit by hand unless you re-run the checks.
 const LEVELS = [
@@ -517,6 +768,9 @@ const STR = {
     tip11: 'Some cars drive diagonally! They squeeze past corners only if one side is free.',
     tip20: 'Conveyor! It keeps moving the cars on it. Tap a car when its way out is clear.',
     locked: 'Locked', queue: 'Queue',
+    endlessLevel: 'Endless {n}', endlessPlay: 'Endless · {n}', building: 'Building level…',
+    endlessLocked: 'Endless mode opens after you finish level {n}. Every endless level is new, and the next one is always waiting.',
+    endlessRecord: 'Endless record: {n}',
   },
   lt: {
     play: 'Žaisti', playLevel: 'Žaisti · {n} lygis', levels: 'Lygiai', endless: 'Begalinis', settings: 'Nustatymai',
@@ -548,6 +802,9 @@ const STR = {
     tip11: 'Kai kurie automobiliai važiuoja įstrižai! Pro kampą jie prasprūsta tik jei viena pusė laisva.',
     tip20: 'Konvejeris! Jis nuolat veža ant jo esančius automobilius. Bakstelėkite, kai automobiliui kelias laisvas.',
     locked: 'Užrakinta', queue: 'Eilė',
+    endlessLevel: 'Begalinis {n}', endlessPlay: 'Begalinis · {n}', building: 'Kuriamas lygis…',
+    endlessLocked: 'Begalinis režimas atsirakina įveikus {n} lygį. Kiekvienas begalinis lygis naujas, o kitas visada laukia.',
+    endlessRecord: 'Begalinio rekordas: {n}',
   },
 };
 
@@ -571,13 +828,13 @@ function detectLang() {
 const SAVE_KEY = 'carsorter-save-v1';
 
 function saveDefaults() {
-  return { unlocked: 1, best: {}, settings: { sound: true, vib: true, speed: 1, lang: null }, seen: {} };
+  return { unlocked: 1, best: {}, settings: { sound: true, vib: true, speed: 1, lang: null }, seen: {}, endless: { next: 1, best: 0, score: 0 } };
 }
 function loadSave() {
   const d = saveDefaults();
   try {
     const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-    if (raw && typeof raw === 'object') return { ...d, ...raw, settings: { ...d.settings, ...(raw.settings || {}) }, seen: raw.seen || {} };
+    if (raw && typeof raw === 'object') return { ...d, ...raw, settings: { ...d.settings, ...(raw.settings || {}) }, seen: raw.seen || {}, endless: { ...d.endless, ...(raw.endless || {}) } };
   } catch (e) { /* ignore broken save */ }
   return d;
 }
@@ -1209,20 +1466,22 @@ class Renderer {
       case 'bump': {
         sfx('bump'); vibrate(25);
         const amp = Math.min(0.12 + 0.18 * e.dist, 0.5) * L.cs;
-        vc.off = { x: 0, y: 0 };
+        const off = { x: 0, y: 0 };
+        vc.off = off;
         const [dx, dy] = DIRS[vc.dir]; const n = Math.hypot(dx, dy);
         this.anim(0.34, p => {
           const k = p < 0.45 ? easeOut(p / 0.45) : (1 - (p - 0.45) / 0.55) * Math.cos((p - 0.45) * 18);
-          vc.off.x = dx / n * amp * k; vc.off.y = dy / n * amp * k;
-        }, () => { vc.off = null; });
+          off.x = dx / n * amp * k; off.y = dy / n * amp * k;
+        }, () => { if (vc.off === off) vc.off = null; });
         return 0;
       }
       case 'refuse': {
         sfx('refuse'); vibrate(15);
         V.spotFlash = this.now;
-        vc.off = { x: 0, y: 0 };
+        const off = { x: 0, y: 0 };
+        vc.off = off;
         const [dx, dy] = DIRS[vc.dir]; const n = Math.hypot(dx, dy);
-        this.anim(0.3, p => { const k = Math.sin(p * Math.PI * 6) * (1 - p) * 0.08 * L.cs; vc.off.x = -dy / n * k; vc.off.y = dx / n * k; }, () => { vc.off = null; });
+        this.anim(0.3, p => { const k = Math.sin(p * Math.PI * 6) * (1 - p) * 0.08 * L.cs; off.x = -dy / n * k; off.y = dx / n * k; }, () => { if (vc.off === off) vc.off = null; });
         return 0;
       }
       case 'addSpot': {
@@ -1248,15 +1507,22 @@ class Renderer {
   // ---------- frame ----------
   loop(now) {
     if (!this.active) return;
+    requestAnimationFrame(this.loop); // schedule first, so one bad frame can never stop the game
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now; this.now = now;
-    if (this.vis) {
+    if (!this.vis) return;
+    try {
       if (this.band) this.runBelt(dt);
       this.pump();
       for (const a of this.anims.slice()) {
         const p = clamp((now - a.t0) / a.dur, 0, 1);
-        a.fn(p);
-        if (p >= 1) { this.anims.splice(this.anims.indexOf(a), 1); if (a.end) a.end(); }
+        try {
+          a.fn(p);
+          if (p >= 1) { this.anims.splice(this.anims.indexOf(a), 1); if (a.end) a.end(); }
+        } catch (err) {
+          this.anims.splice(this.anims.indexOf(a), 1);
+          console.error(err);
+        }
       }
       for (const f of this.flyers.slice()) {
         if (now - f.t0 >= f.dur) {
@@ -1267,8 +1533,9 @@ class Renderer {
       }
       this.vis.qOff = Math.max(0, this.vis.qOff - this.vis.qOff * Math.min(1, dt * 14 * this.speedK()) - dt * 0.5);
       this.draw(now);
+    } catch (err) {
+      console.error(err);
     }
-    requestAnimationFrame(this.loop);
   }
 
   /** The conveyor never stops while the level is being played: cars glide, the engine moves them a cell per tick. */
@@ -1632,6 +1899,7 @@ const BOOSTERS = {
   rescue: { cost: 300, max: 1, unlock: 5, name: 'rescueName', label: 'rescue', desc: 'rescueDesc' },
 };
 const MAX_SPOTS = 7;
+const ENDLESS_AFTER = 30; // endless opens once this main level is finished
 const WASTED_COST = 10;
 const TIPS = { 1: 'tip1', 2: 'tip2', 3: 'tip3', 4: 'tip4', 11: 'tip11', 20: 'tip20' };
 const INTROS = { 5: ['spot', 'rescue'], 15: ['lift'], 25: ['sort'] };
@@ -1717,12 +1985,16 @@ class App {
       <div class="homeBtns">
         <button class="btn big primary" id="hPlay">${esc(t('playLevel', { n: next }))}</button>
         <button class="btn" id="hLevels">${esc(t('levels'))}</button>
-        <button class="btn" id="hEndless">${esc(t('endless'))}</button>
+        <button class="btn" id="hEndless">${esc(this.endlessOpen() ? t('endlessPlay', { n: save.endless.next }) : t('endless'))}</button>
       </div>
       <div class="homeStats"><span class="starIco">${STAR}</span> ${tot.stars} / ${LEVELS.length * 3} &nbsp;·&nbsp; ${esc(t('totalScore'))}: ${tot.score.toLocaleString(getLang() === 'lt' ? 'lt-LT' : 'en-GB')}</div>`;
     $('#hPlay').onclick = () => { sfx('click'); this.startLevel(next); };
     $('#hLevels').onclick = () => { sfx('click'); this.showLevels(); };
-    $('#hEndless').onclick = () => { sfx('click'); this.modal({ title: t('comingLater'), body: `<p>${esc(t('endlessBody'))}</p>`, buttons: [{ label: t('ok'), cls: 'primary' }] }); };
+    $('#hEndless').onclick = () => {
+      sfx('click');
+      if (this.endlessOpen()) this.startEndless(save.endless.next);
+      else this.modal({ title: t('endless'), body: `<p>${esc(t('endlessLocked', { n: ENDLESS_AFTER }))}</p>`, buttons: [{ label: t('ok'), cls: 'primary' }] });
+    };
     $('#hSettings').onclick = () => { sfx('click'); this.openSettings(); };
   }
 
@@ -1751,22 +2023,70 @@ class App {
   }
 
   // ---------- game ----------
-  startLevel(n) {
+  startLevel(n) { this.startGame(LEVELS[n - 1], 'main', n); }
+
+  endlessOpen() { return save.unlocked > ENDLESS_AFTER || !!save.finishedAll; }
+
+  /** Endless levels are built from a fixed seed per number, in a background worker when possible. */
+  getEndless(k) {
+    this.endlessCache = this.endlessCache || new Map();
+    if (this.endlessCache.has(k)) return this.endlessCache.get(k);
+    const job = new Promise(resolve => {
+      const viaThread = () => setTimeout(() => resolve(generateEndless(k)), 20);
+      try {
+        if (!this.worker) {
+          // @ts-ignore WORKER_SRC is added by the build
+          const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+          this.worker = new Worker(url);
+          this.workerJobs = new Map();
+          this.worker.onmessage = e => { const f = this.workerJobs.get(e.data.k); if (f) { this.workerJobs.delete(e.data.k); f(e.data.lv); } };
+          this.worker.onerror = () => { this.worker = null; for (const [kk, f] of this.workerJobs) f(generateEndless(kk)); this.workerJobs.clear(); };
+        }
+        this.workerJobs.set(k, resolve);
+        this.worker.postMessage({ k });
+      } catch (e) { this.worker = null; viaThread(); }
+    });
+    this.endlessCache.set(k, job);
+    if (this.endlessCache.size > 6) this.endlessCache.delete(this.endlessCache.keys().next().value);
+    return job;
+  }
+
+  startEndless(k) {
+    this.closeModal(true);
+    let shown = false;
+    const timer = setTimeout(() => { shown = true; this.toast(t('building'), true); }, 150);
+    this.getEndless(k).then(lv => {
+      clearTimeout(timer);
+      if (shown) $('#toast').classList.add('hidden');
+      if (!lv) { this.toast('Error'); return; }
+      this.startGame(lv, 'endless', k);
+      this.getEndless(k + 1); // have the next one ready
+    });
+  }
+
+  playAgain() { if (this.mode === 'endless') this.startEndless(this.levelNum); else this.startLevel(this.levelNum); }
+
+  startGame(lv, mode, n) {
     this.closeModal(true);
     this.pushEntry();
+    this.mode = mode;
     this.levelNum = n;
-    this.lv = LEVELS[n - 1];
+    this.unlockLevel = mode === 'endless' ? 999 : n;
+    const themeLevel = mode === 'endless' ? THEMES[Math.floor((n - 1) / 10) % THEMES.length].from : n;
+    this.lv = lv;
     this.st = createState(this.lv);
     this.history = [];
     this.used = { undo: 0, spot: 0, lift: 0, sort: 0, rescue: 0 };
     this.wasted = 0;
     this.setScreen('game');
-    document.body.style.background = themeFor(n).body;
+    document.body.style.background = themeFor(themeLevel).body;
     this.setLift(false);
     this.refreshHud();
-    this.renderer.reset(this.st, this.levelNum);
+    this.renderer.reset(this.st, themeLevel);
+    this.themeLevel = themeLevel;
     this.relayout();
     this.renderer.start();
+    if (mode === 'endless') { this.hideTip(false); return; }
     const tip = TIPS[n];
     if (tip && !save.seen[tip]) this.showTip(t(tip)); else this.hideTip(false);
     const intro = INTROS[n];
@@ -1826,7 +2146,7 @@ class App {
 
   useBooster(k) {
     const b = BOOSTERS[k];
-    if (this.levelNum < b.unlock) { this.toast(`${t(b.name)}: ${t('unlocksAt', { n: b.unlock })}`); return; }
+    if (this.unlockLevel < b.unlock) { this.toast(`${t(b.name)}: ${t('unlocksAt', { n: b.unlock })}`); return; }
     const st = this.st;
     if (k === 'undo') return this.doUndo();
     if (this.used[k] >= b.max) { this.toast(t('usedUp')); return; }
@@ -1855,7 +2175,7 @@ class App {
     this.st.status = 'play';
     this.used.undo++;
     this.setLift(false);
-    this.renderer.reset(this.st, this.levelNum);
+    this.renderer.reset(this.st, this.themeLevel);
     this.relayout();
     sfx('booster');
     this.refreshHud();
@@ -1873,7 +2193,7 @@ class App {
 
   refreshHud() {
     if (!this.st) return;
-    $('#hudLevel').textContent = t('level', { n: this.levelNum });
+    $('#hudLevel').textContent = this.levelLabel();
     $('#hudScore').innerHTML = `<span class="starIco">${STAR}</span>${this.score()}`;
     const keys = ['undo', 'spot', 'lift', 'sort'];
     const bar = $('#boosterBar');
@@ -1885,7 +2205,7 @@ class App {
     for (const k of keys) {
       const b = BOOSTERS[k];
       const el = bar.querySelector(`.bst[data-k="${k}"]`);
-      const locked = this.levelNum < b.unlock;
+      const locked = this.unlockLevel < b.unlock;
       el.classList.toggle('locked', locked);
       el.querySelector('.bLock em').textContent = locked ? t('unlocksAt', { n: b.unlock }) : '';
       let disabled = false;
@@ -1902,7 +2222,33 @@ class App {
     this.showLose();
   }
 
+  levelLabel() { return this.mode === 'endless' ? t('endlessLevel', { n: this.levelNum }) : t('level', { n: this.levelNum }); }
+
+  finishEndless() {
+    const k = this.levelNum, score = this.score(), stars = this.stars();
+    const e = save.endless;
+    const record = k > e.best;
+    e.best = Math.max(e.best, k);
+    e.next = Math.max(e.next, k + 1);
+    e.score = (e.score || 0) + score;
+    persist();
+    sfx('win'); vibrate([30, 60, 30]);
+    this.modal({
+      title: t('levelComplete'), cls: 'win', closable: false,
+      body: `<div class="bigStars">${[0, 1, 2].map(i => `<i class="${i < stars ? 'on' : ''}" style="animation-delay:${0.15 + i * 0.18}s">${STAR}</i>`).join('')}</div>
+        <div class="bigScore">${score}</div>
+        ${record && k > 1 ? `<div class="newBest">${esc(t('newBest'))}</div>` : ''}
+        <div class="bestLine">${esc(t('endlessRecord', { n: e.best }))}</div>`,
+      buttons: [
+        { label: t('next'), cls: 'primary', fn: () => this.startEndless(k + 1) },
+        { label: t('replay'), fn: () => this.startEndless(k) },
+        { label: t('home'), fn: () => this.showHome() },
+      ],
+    });
+  }
+
   finishWin() {
+    if (this.mode === 'endless') return this.finishEndless();
     const n = this.levelNum;
     const score = this.score(), stars = this.stars();
     const prev = save.best[n];
@@ -1938,12 +2284,12 @@ class App {
     sfx('lose'); vibrate(80);
     const st = this.st;
     const full = freeSpot(st) < 0;
-    const canRescue = this.levelNum >= BOOSTERS.rescue.unlock && this.used.rescue < 1 && st.spots.length < MAX_SPOTS && full;
+    const canRescue = this.unlockLevel >= BOOSTERS.rescue.unlock && this.used.rescue < 1 && st.spots.length < MAX_SPOTS && full;
     const buttons = [];
     if (canRescue) buttons.push({ label: `${t('rescueName')} −${BOOSTERS.rescue.cost}`, cls: 'primary', fn: () => { this.used.rescue++; this.renderer.play(addSpot(this.st)); this.refreshHud(); } });
     if (this.history.length) buttons.push({ label: `${t('undoName')} −${BOOSTERS.undo.cost}`, cls: canRescue ? '' : 'primary', fn: () => this.doUndo() });
-    buttons.push({ label: t('retry'), cls: buttons.length ? '' : 'primary', fn: () => this.startLevel(this.levelNum) });
-    buttons.push({ label: t('levels'), fn: () => this.showLevels() });
+    buttons.push({ label: t('retry'), cls: buttons.length ? '' : 'primary', fn: () => this.playAgain() });
+    buttons.push(this.mode === 'endless' ? { label: t('home'), fn: () => this.showHome() } : { label: t('levels'), fn: () => this.showLevels() });
     this.modal({ title: t('stuck'), cls: 'lose', closable: false, body: `<p>${esc(full ? t('stuckBody') : t('gridlock'))}</p>`, buttons });
   }
 
@@ -1951,10 +2297,10 @@ class App {
     if (this.screen !== 'game' || this.modalOpen) return;
     this.setLift(false);
     this.modal({
-      title: t('level', { n: this.levelNum }),
+      title: this.levelLabel(),
       buttons: [
         { label: t('resume'), cls: 'primary' },
-        { label: t('restart'), fn: () => this.startLevel(this.levelNum) },
+        { label: t('restart'), fn: () => this.playAgain() },
         { label: t('settings'), fn: () => setTimeout(() => this.openSettings(), 0) },
         { label: t('levels'), fn: () => this.showLevels() },
         { label: t('home'), fn: () => this.showHome() },
