@@ -99,6 +99,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .bName{flex:1;text-align:left;font-weight:800;font-size:15px}
 .bPrev{width:40px;height:40px;border-radius:50%;border:2px dashed #c7cfd8;background:#fff;flex:none;display:grid;place-items:center;overflow:hidden}
 .bPrev img{width:84%;height:84%;object-fit:contain}
+.bPrev.plain{background:repeating-conic-gradient(#e6e9ee 0 25%,#fff 0 50%) 0 0/10px 10px;border-style:solid;border-color:#e6e9ee}
 .intro{display:flex;gap:12px;align-items:flex-start;text-align:left;margin:8px 0}
 .introIco{flex:none;width:48px;height:48px;border-radius:50%;background:#eaf1ff;color:#2f6fe0;display:grid;place-items:center}
 .intro p{margin:2px 0 0;font-size:15px}
@@ -783,6 +784,7 @@ const STR = {
     endlessRecord: 'Endless record: {n}',
     carLook: 'Car look', classic: 'Classic', badges: 'Badges', badgePictures: 'Badge pictures',
     badgeHelp: 'Choose a picture for each colour. It is shown as a round badge on the cars and stays on this phone only.',
+    badgeStyle: 'Badge style', whiteDisc: 'White disc', pictureOnly: 'Picture only',
     choose: 'Choose', remove: 'Remove', badgeSaveFailed: 'Could not save the picture (storage full)',
     col_r: 'Red', col_o: 'Orange', col_y: 'Yellow', col_g: 'Green', col_c: 'Cyan', col_b: 'Blue', col_p: 'Purple',
   },
@@ -821,6 +823,7 @@ const STR = {
     endlessRecord: 'Begalinio rekordas: {n}',
     carLook: 'Automobilių išvaizda', classic: 'Klasikinė', badges: 'Ženkliukai', badgePictures: 'Ženkliukų paveikslėliai',
     badgeHelp: 'Pasirinkite paveikslėlį kiekvienai spalvai. Jis rodomas kaip apvalus ženkliukas ant automobilių ir lieka tik šiame telefone.',
+    badgeStyle: 'Ženkliuko stilius', whiteDisc: 'Baltas skritulys', pictureOnly: 'Tik paveikslėlis',
     choose: 'Pasirinkti', remove: 'Pašalinti', badgeSaveFailed: 'Nepavyko išsaugoti paveikslėlio (atmintis pilna)',
     col_r: 'Raudona', col_o: 'Oranžinė', col_y: 'Geltona', col_g: 'Žalia', col_c: 'Žydra', col_b: 'Mėlyna', col_p: 'Violetinė',
   },
@@ -846,7 +849,7 @@ function detectLang() {
 const SAVE_KEY = 'carsorter-save-v1';
 
 function saveDefaults() {
-  return { unlocked: 1, best: {}, settings: { sound: true, vib: true, speed: 1, lang: null, skin: 'classic' }, seen: {}, endless: { next: 1, best: 0, score: 0 } };
+  return { unlocked: 1, best: {}, settings: { sound: true, vib: true, speed: 1, lang: null, skin: 'classic', badgeStyle: 'disc' }, seen: {}, endless: { next: 1, best: 0, score: 0 } };
 }
 function loadSave() {
   const d = saveDefaults();
@@ -1112,10 +1115,10 @@ function drawCar(ctx, cs, len, colorKey, seats, variant) {
   rrect(ctx, rx + 0.04 * cs, roofT + 0.04 * cs, rw * 0.18, (roofB - roofT) * 0.85, 0.04 * cs); ctx.fill();
 
   if (variant === 'lot' || variant === 'lotb') {
-    // big arrow with a dark border, pointing forward ('lotb': front half only, a badge sits behind it)
+    // big arrow with a dark border, pointing forward ('lotb': back half only, the badge sits in front)
     let mid = (roofT + roofB) / 2 - 0.04 * cs;
     let A = Math.min(roofB - roofT + 0.12 * cs, 1.3 * cs);
-    if (variant === 'lotb') { A = Math.min((roofB - roofT) * 0.5 + 0.1 * cs, 1.1 * cs); mid = roofT - 0.02 * cs + A / 2; }
+    if (variant === 'lotb') { A = Math.min((roofB - roofT) * 0.55 + 0.1 * cs, 1.1 * cs); mid = roofB + 0.04 * cs - A / 2; }
     const hw = 0.23 * cs, hl = 0.26 * cs, sw = 0.085 * cs;
     const top = mid - A / 2, bot = mid + A / 2;
     ctx.beginPath();
@@ -1198,15 +1201,24 @@ function personSprite(h, colorKey) {
   return s;
 }
 
-/** Round badge made from a picture the player chose: white disc, thin rim, picture fitted inside. */
-function badgeDisc(colorKey, img, sizePx, ver) {
+/** Badge from a picture the player chose: on a white disc with a rim, or the picture alone with a soft shadow. */
+function badgeDisc(colorKey, img, sizePx, ver, style = 'disc') {
   const S = Math.max(8, Math.round(sizePx));
-  const key = `badge${colorKey}${S}v${ver}`;
+  const key = `badge${style}${colorKey}${S}v${ver}`;
   let c = cache.get(key);
   if (c) return c;
   c = makeCanvas(S, S);
   const ctx = c.getContext('2d');
   const R = S / 2;
+  if (style === 'plain') {
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    const sc = Math.min((S * 0.9) / iw, (S * 0.9) / ih);
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = Math.max(1.5, S * 0.06); ctx.shadowOffsetY = Math.max(0.5, S * 0.02);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, R - iw * sc / 2, R - ih * sc / 2, iw * sc, ih * sc);
+    cache.set(key, c);
+    return c;
+  }
   ctx.beginPath(); ctx.arc(R, R, R - 1, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff'; ctx.fill();
   ctx.lineWidth = Math.max(1, S * 0.06); ctx.strokeStyle = 'rgba(40,45,60,0.55)'; ctx.stroke();
@@ -1264,7 +1276,7 @@ class Renderer {
     this.active = false;
     this.beltPhase = 0.5; this.beltTicks = 0; this.beltPeriod = 1.4;
     this.onBeltTick = null; this.beltActive = null;
-    this.skin = 'classic'; this.badgeImgs = {}; this.badgeVer = 0;
+    this.skin = 'classic'; this.badgeStyle = 'disc'; this.badgeImgs = {}; this.badgeVer = 0;
     this.loop = this.loop.bind(this);
   }
 
@@ -1843,14 +1855,16 @@ class Renderer {
     }
     ctx.restore();
     if (badge) {
-      // drawn upright so the picture always reads the right way up
+      // at the front of the car, like a real badge; drawn upright so it always reads the right way up
       const { L: CL } = carDims(base, vc.len);
-      const ly = variant === 'spot' ? -CL / 2 + 0.2 * base : CL * 0.22;
-      const r = (variant === 'spot' ? 0.17 : 0.29) * base;
+      const plain = this.badgeStyle === 'plain';
+      const spot = variant === 'spot';
+      const r = (spot ? 0.25 : 0.3) * base * (plain ? 1.12 : 1);
+      const ly = -CL / 2 + (spot ? 0.12 : 0.3) * base;
       const wx = x - ly * Math.sin(ang) * k, wy = y + ly * Math.cos(ang) * k;
-      const disc = badgeDisc(vc.color, badge, r * 2 * d, this.badgeVer);
+      const disc = badgeDisc(vc.color, badge, r * 2 * d, this.badgeVer, this.badgeStyle);
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
+      if (!plain) { ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1; }
       ctx.drawImage(disc, wx - r * k, wy - r * k, r * 2 * k, r * 2 * k);
       ctx.restore();
     }
@@ -2031,6 +2045,7 @@ class App {
     this.badges = loadBadges();
     this.renderer.setBadges(this.badges);
     this.renderer.skin = save.settings.skin || 'classic';
+    this.renderer.badgeStyle = save.settings.badgeStyle || 'disc';
     this.renderer.beltActive = () => this.screen === 'game' && !this.modalOpen && !!this.st && this.st.status === 'play';
     this.screen = 'home';
     this.modalOpen = false; this.modalClosable = true;
@@ -2456,9 +2471,11 @@ class App {
         <label class="btn sm">${esc(t('choose'))}<input type="file" accept="image/*" data-k="${k}" hidden></label>
         <button class="btn sm ghost" data-rm="${k}" ${this.badges[k] ? '' : 'disabled'}>✕</button>
       </div>`).join('');
+    const st = save.settings.badgeStyle || 'disc';
+    const styleRow = `<div class="setRow"><span>${esc(t('badgeStyle'))}</span><div class="seg">${[['disc', t('whiteDisc')], ['plain', t('pictureOnly')]].map(([v, l]) => `<button data-style="${v}" class="${st === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div></div>`;
     this.modal({
       title: t('badgePictures'),
-      body: `<p class="small">${esc(t('badgeHelp'))}</p>${rows}`,
+      body: `<p class="small">${esc(t('badgeHelp'))}</p>${styleRow}${rows}`,
       buttons: [{ label: t('close'), cls: 'primary', fn: () => setTimeout(() => this.openSettings(), 0) }],
       onOpen: card => {
         card.querySelectorAll('input[type=file]').forEach(inp => {
@@ -2473,6 +2490,16 @@ class App {
             this.openBadges();
           };
         });
+        card.querySelectorAll('[data-style]').forEach(b => {
+          b.onclick = () => {
+            save.settings.badgeStyle = b.dataset.style; persist();
+            this.renderer.badgeStyle = b.dataset.style;
+            card.querySelectorAll('[data-style]').forEach(x => x.classList.toggle('on', x === b));
+            card.querySelectorAll('.bPrev').forEach(x => x.classList.toggle('plain', b.dataset.style === 'plain'));
+            sfx('click');
+          };
+        });
+        card.querySelectorAll('.bPrev').forEach(x => x.classList.toggle('plain', st === 'plain'));
         card.querySelectorAll('[data-rm]').forEach(b => {
           b.onclick = () => {
             delete this.badges[b.dataset.rm];
