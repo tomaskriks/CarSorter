@@ -1,6 +1,6 @@
 // CarSorter offline cache.
 // After changing any file, raise the number in VERSION so players get the update.
-const VERSION = 'carsorter-v6';
+const VERSION = 'carsorter-v7';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
