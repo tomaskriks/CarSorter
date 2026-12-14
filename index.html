@@ -1322,6 +1322,7 @@ function totals() {
 
 let actx = null, master = null, noiseBuf = null;
 
+
 function audioUnlock() {
   if (!actx) {
     try {
@@ -1368,7 +1369,51 @@ function noise(d, o = {}) {
   src.start(t0); src.stop(t0 + d + 0.03);
 }
 
+let lastDriveOff = -1;
+/** Cartoon car pulling away: rising engine note, a fifth above for body, tyre/exhaust hiss, little chirp. Bigger cars rev lower. */
+function driveOff(len) {
+  const now = actx.currentTime;
+  if (now - lastDriveOff < 0.12) return; // cars leaving in quick succession don't pile up
+  lastDriveOff = now;
+  if (!noiseBuf) {
+    noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+    const ch = noiseBuf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+  }
+  driveOffAt(actx, master, noiseBuf, now + 0.005, len);
+}
+
+/** Cartoon pull-away: a gritty, pulsing engine rev. Self-contained so tools can render it offline. */
+function driveOffAt(ac, out, nbuf, t0, len) {
+  const k = { 2: 1, 3: 0.85, 4: 0.72 }[len] || 1; // bigger cars rev lower
+  const D = 0.6;
+  // engine: two rough oscillators, driven into a soft clipper, through a resonant low-pass that opens as it revs
+  const sh = ac.createWaveShaper();
+  const curve = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { const x = i / 127.5 - 1; curve[i] = Math.tanh(x * 3); }
+  sh.curve = curve;
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6;
+  lp.frequency.setValueAtTime(260 * k, t0); lp.frequency.exponentialRampToValueAtTime(1500 * k, t0 + D * 0.8);
+  const am = ac.createGain(); am.gain.value = 0.55; // engine pulses ("brrrm"): gain wobbled by a low, smooth wave
+  const lfo = ac.createOscillator(), lfoG = ac.createGain(); lfo.type = 'sine'; lfoG.gain.value = 0.42;
+  lfo.frequency.setValueAtTime(16 * k, t0); lfo.frequency.exponentialRampToValueAtTime(48 * k, t0 + D);
+  lfo.connect(lfoG); lfoG.connect(am.gain);
+  const env = ac.createGain();
+  env.gain.setValueAtTime(0.0001, t0);
+  env.gain.exponentialRampToValueAtTime(0.12, t0 + 0.04);
+  env.gain.setValueAtTime(0.12, t0 + D * 0.55);
+  env.gain.exponentialRampToValueAtTime(0.0001, t0 + D);
+  for (const [type, mul, g] of [['sawtooth', 1, 0.7], ['square', 2.03, 0.35]]) {
+    const o = ac.createOscillator(), og = ac.createGain(); o.type = type; og.gain.value = g;
+    o.frequency.setValueAtTime(42 * k * mul, t0); o.frequency.exponentialRampToValueAtTime(115 * k * mul, t0 + D * 0.85);
+    o.connect(og); og.connect(sh); o.start(t0); o.stop(t0 + D + 0.05);
+  }
+  sh.connect(lp); lp.connect(am); am.connect(env); env.connect(out);
+  lfo.start(t0); lfo.stop(t0 + D + 0.05);
+}
+
 const SOUNDS = {
+  driveoff: (len) => driveOff(len),
   go: () => { noise(0.32, { vol: 0.22, f0: 300, f1: 1500 }); tone(120, 0.28, { type: 'sawtooth', vol: 0.04, to: 240 }); },
   lift: () => { tone(300, 0.35, { type: 'triangle', vol: 0.12, to: 900 }); },
   rev: (ms) => tone(70, Math.max(0.08, ms / 1000), { type: 'sawtooth', vol: 0.035, to: 150 }),
@@ -2010,7 +2055,7 @@ class Renderer {
           });
           return t1 + t2;
         }
-        sfx('go');
+        sfx('driveoff', vc.len);
         const pts = this.roadRoute(vc, e.spot);
         const seg = [];
         let total = 0;
@@ -2094,8 +2139,8 @@ class Renderer {
       case 'bump': {
         // drive up to whatever is in the way, crash into it, then back up to where it was
         const [dx, dy] = DIRS[vc.dir]; const n = Math.hypot(dx, dy), ux = dx / n, uy = dy / n, cs = L.cs;
-        // car bodies sit 0.2 cells inside their cells; cones and garages nearly fill theirs
-        const travel = Math.max(0.1 * cs, e.dist * n * cs + (e.squeeze ? 0.1 : e.hit >= 0 ? 0.36 : 0.24) * cs);
+        // slide the car's outline forward until it touches whatever is in the way
+        const travel = this.crashDistance(vc, ux, uy, e) ?? Math.max(0.1 * cs, e.dist * n * cs + (e.squeeze ? 0.1 : e.hit >= 0 ? 0.36 : 0.24) * cs);
         const tF = Math.min(0.5, 0.12 + 0.07 * travel / cs), tH = 0.16, tB = Math.min(0.55, 0.24 + 0.05 * travel / cs), T = tF + tH + tB;
         const rec = 0.14 * cs;
         const off = { x: 0, y: 0 }; vc.off = off;
@@ -2409,10 +2454,38 @@ class Renderer {
   }
 
   /** Impact: sound, buzz, a star of sparks and smoke where the car hits, and a jolt for the car that was hit. */
+  /** How far a car can drive straight ahead before its body touches another car, a cone or a garage (px). */
+  crashDistance(vc, ux, uy, e) {
+    const L = this.L, cs = L.cs;
+    const box = (x, y, ax, ay, hl, hw) => ({ x, y, ax, ay, hl, hw });
+    const carBox = v => { const p = this.lotPose(v); const [dx, dy] = DIRS[v.dir]; const n = Math.hypot(dx, dy); const d = carDims(cs, v.len); return box(p.x, p.y, dx / n, dy / n, d.L / 2, d.W / 2); };
+    const me = carBox(vc);
+    const others = [];
+    for (const v of this.vis.cars) if (v !== vc && v.mode === 'lot') others.push(carBox(v));
+    for (const k of this.vis.cones || []) others.push(box(L.lotX + (k % this.grid.w + 0.5) * cs, L.lotY + (Math.floor(k / this.grid.w) + 0.5) * cs, 1, 0, 0.3 * cs, 0.3 * cs));
+    for (const G of this.vis.garages || []) others.push(box(L.lotX + (G.x + 0.5) * cs, L.lotY + (G.y + 0.5) * cs, 1, 0, 0.5 * cs, 0.5 * cs));
+    const overlap = (a, b) => {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      for (const [x, y] of [[a.ax, a.ay], [-a.ay, a.ax], [b.ax, b.ay], [-b.ay, b.ax]]) {
+        const ra = a.hl * Math.abs(a.ax * x + a.ay * y) + a.hw * Math.abs(-a.ay * x + a.ax * y);
+        const rb = b.hl * Math.abs(b.ax * x + b.ay * y) + b.hw * Math.abs(-b.ay * x + b.ax * y);
+        if (Math.abs(dx * x + dy * y) >= ra + rb) return false;
+      }
+      return true;
+    };
+    const live = others.filter(o => !overlap(me, o)); // anything already touching at rest is ignored
+    const max = ((e.dist || 0) * 1.5 + 2) * cs, step = 0.02 * cs;
+    for (let t = step; t <= max; t += step) {
+      const m = { ...me, x: me.x + ux * t, y: me.y + uy * t };
+      if (live.some(o => overlap(m, o))) return Math.max(0.06 * cs, t - step);
+    }
+    return null;
+  }
+
   crash(vc, e, ux, uy, travel) {
     const L = this.L, p = this.lotPose(vc);
-    const reach = 0.3 * L.cs + travel; // from the head cell's centre to the point of contact
-    const x = p.fx + ux * reach, y = p.fy + uy * reach;
+    const reach = carDims(L.cs, vc.len).L / 2 + travel; // from the car's centre to the point of contact
+    const x = p.x + ux * reach, y = p.y + uy * reach;
     sfx('crash'); vibrate(45);
     const base = Math.atan2(-uy, -ux);
     const sparks = Array.from({ length: 8 }, (_, k) => ({ a: base + (k / 7 - 0.5) * 2.6 + (Math.random() - 0.5) * 0.3, l: 0.5 + Math.random() * 0.5 }));
