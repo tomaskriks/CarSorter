@@ -2063,7 +2063,13 @@ class Renderer {
         const [dx, dy] = DIRS[e.dir]; const n = Math.hypot(dx, dy);
         const off = { x: 0, y: 0 }; vc.off = off;
         const dist = (vc.len) * L.cs;
-        this.anim(0.4, p => { const q = 1 - easeOut(p); off.x = -dx / n * dist * q; off.y = -dy / n * dist * q; }, () => { if (vc.off === off) vc.off = null; });
+        if (G) {
+          // the door line: garage cell edge on the door side, shifted for the block's lifted roof / front wall
+          const gx = L.lotX + (G.x + 0.5) * L.cs + dx / n * L.cs * 0.5, gy = L.lotY + (G.y + 0.5) * L.cs + dy / n * L.cs * 0.5 + (dy < 0 ? -0.14 : dy > 0 ? 0.12 : -0.07) * L.cs;
+          vc.gate = { x: gx, y: gy, nx: dx / n, ny: dy / n };
+        }
+        const gate = vc.gate;
+        this.anim(0.4, p => { const q = 1 - easeOut(p); off.x = -dx / n * dist * q; off.y = -dy / n * dist * q; }, () => { if (vc.off === off) vc.off = null; if (vc.gate === gate) vc.gate = null; });
         return 0.1;
       }
       case 'locked': {
@@ -2255,7 +2261,7 @@ class Renderer {
       }
     }
     if (this.band) { ctx.save(); ctx.beginPath(); ctx.rect(L.lotX, 0, L.lotW, this.cssH); ctx.clip(); }
-    for (const { vc, p } of poses) this.drawShadow(vc, p.x, p.y, p.ang, L.cs, 1, 0);
+    for (const { vc, p } of poses) { const g = this.gateClip(vc); this.drawShadow(vc, p.x, p.y, p.ang, L.cs, 1, 0); if (g) ctx.restore(); }
     const cones = (V.cones || []).map(k => ({ cone: true, p: { x: L.lotX + (k % this.grid.w + 0.5) * L.cs, y: L.lotY + (Math.floor(k / this.grid.w) + 0.5) * L.cs } }));
     for (const c of cones) {
       ctx.fillStyle = 'rgba(70,40,0,0.28)';
@@ -2274,7 +2280,7 @@ class Renderer {
     const items = [...poses, ...cones].sort((a, b) => a.p.y - b.p.y);
     for (const it of items) {
       if (it.cone) { const sp = coneSprite(L.cs, this.dpr), d = this.dpr; ctx.drawImage(sp.img, it.p.x - sp.ox / d, it.p.y - sp.oy / d, sp.img.width / d, sp.img.height / d); }
-      else this.drawCar(it.vc, it.p.x, it.p.y, it.p.ang, L.cs, 1, 'lot');
+      else { const g = this.gateClip(it.vc); this.drawCar(it.vc, it.p.x, it.p.y, it.p.ang, L.cs, 1, 'lot'); if (g) ctx.restore(); }
     }
     if (this.band) ctx.restore();
     for (const G of V.garages) this.drawGarage(ctx, G);
@@ -2307,9 +2313,10 @@ class Renderer {
     const y = L.lotY + b.y * cs, h = b.h * cs;
     const off = ((this.vis.beltPhase % 1) + 1) % 1 * cs;
     const kMin = -Math.ceil(L.lotX / cs) - 1, kMax = this.grid.w + Math.ceil((W - L.lotX - L.lotW) / cs) + 1;
-    // the belt runs the full width of the screen
+    // the belt loops round underneath the road, so it is only seen between the road's outer edges
+    const bx0 = Math.max(0, L.lotX - L.rw * 0.5), bx1 = Math.min(W, L.lotX + L.lotW + L.rw * 0.5);
     ctx.save();
-    ctx.beginPath(); ctx.rect(0, y, W, h); ctx.clip();
+    ctx.beginPath(); ctx.rect(bx0, y, bx1 - bx0, h); ctx.clip();
     ctx.fillStyle = '#4a4f57'; ctx.fillRect(0, y, W, h);
     ctx.fillStyle = 'rgba(255,255,255,0.07)';
     for (let k = kMin; k <= kMax; k++) ctx.fillRect(L.lotX + k * cs + off, y, cs * 0.5, h);
@@ -2320,7 +2327,7 @@ class Renderer {
     }
     ctx.restore();
     for (const ey of [y - cs * 0.06, y + h - cs * 0.06]) {
-      ctx.save(); ctx.beginPath(); ctx.rect(0, ey, W, cs * 0.12); ctx.clip();
+      ctx.save(); ctx.beginPath(); ctx.rect(bx0, ey, bx1 - bx0, cs * 0.12); ctx.clip();
       ctx.fillStyle = '#f2c230'; ctx.fillRect(0, ey, W, cs * 0.12);
       ctx.fillStyle = '#26282c';
       for (let k = 0; k < W / (cs * 0.3) + 2; k++) { const sx = k * cs * 0.3; ctx.beginPath(); ctx.moveTo(sx, ey + cs * 0.12); ctx.lineTo(sx + cs * 0.12, ey); ctx.lineTo(sx + cs * 0.24, ey); ctx.lineTo(sx + cs * 0.12, ey + cs * 0.12); ctx.fill(); }
@@ -2329,14 +2336,17 @@ class Renderer {
     // the road crosses over the belt on a bridge, on both sides of the lot
     const rw = L.rw;
     for (const bx of [L.lotX - rw, L.lotX + L.lotW]) {
-      // dark tunnel mouths where the belt goes under
+      // dark tunnel mouth on the lot side, where the belt goes under
       const sl = cs * 0.9;
-      const sh = ctx.createLinearGradient(bx - sl, 0, bx, 0);
-      sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.6)');
-      ctx.fillStyle = sh; ctx.fillRect(bx - sl, y, sl, h);
-      const sh2 = ctx.createLinearGradient(bx + rw, 0, bx + rw + sl, 0);
-      sh2.addColorStop(0, 'rgba(0,0,0,0.6)'); sh2.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = sh2; ctx.fillRect(bx + rw, y, sl, h);
+      if (bx > L.lotX) {
+        const sh = ctx.createLinearGradient(bx - sl, 0, bx, 0);
+        sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.6)');
+        ctx.fillStyle = sh; ctx.fillRect(bx - sl, y, sl, h);
+      } else {
+        const sh2 = ctx.createLinearGradient(bx + rw, 0, bx + rw + sl, 0);
+        sh2.addColorStop(0, 'rgba(0,0,0,0.6)'); sh2.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sh2; ctx.fillRect(bx + rw, y, sl, h);
+      }
       // deck
       ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(bx - 3, y - 3, rw + 6, h + 10);
       ctx.fillStyle = th.road; ctx.fillRect(bx, y - 2, rw, h + 4);
@@ -2366,6 +2376,19 @@ class Renderer {
     ctx.globalAlpha = 1 - 0.4 * lifted;
     ctx.drawImage(sh.img, -sh.ox / d, -sh.oy / d, sh.img.width / d, sh.img.height / d);
     ctx.restore();
+  }
+
+  /** A car coming out of a garage is hidden behind the door line until it is through. */
+  gateClip(vc) {
+    const G = vc.gate;
+    if (!G) return false;
+    const ctx = this.ctx, B = 5000, px = -G.ny, py = G.nx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(G.x + px * B, G.y + py * B); ctx.lineTo(G.x - px * B, G.y - py * B);
+    ctx.lineTo(G.x - px * B + G.nx * B, G.y - py * B + G.ny * B); ctx.lineTo(G.x + px * B + G.nx * B, G.y + py * B + G.ny * B);
+    ctx.closePath(); ctx.clip();
+    return true;
   }
 
   drawCar(vc, x, y, ang, base, k, variant) {
