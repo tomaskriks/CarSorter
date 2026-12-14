@@ -100,6 +100,18 @@ button{font:inherit;color:inherit;cursor:pointer}
 .bPrev{width:40px;height:40px;border-radius:50%;border:2px dashed #c7cfd8;background:#fff;flex:none;display:grid;place-items:center;overflow:hidden}
 .bPrev img{width:84%;height:84%;object-fit:contain}
 .bPrev.plain{background:repeating-conic-gradient(#e6e9ee 0 25%,#fff 0 50%) 0 0/10px 10px;border-style:solid;border-color:#e6e9ee}
+.cCard{background:#fff;border-radius:22px;padding:6px 14px;box-shadow:0 5px 0 rgba(0,0,0,.12);margin-bottom:16px}
+.cRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #edf0f3}
+.cRow:last-child{border-bottom:0}
+.cLbl{font-weight:800;font-size:15px;text-align:left}
+.cLbl small{display:block;font-weight:600;font-size:12px;color:#7a8592;max-width:150px}
+.seg.wrap{flex-wrap:wrap;justify-content:flex-end;max-width:62%}
+.stepper{display:flex;align-items:center;gap:4px;background:#eef1f4;border-radius:12px;padding:3px}
+.stepper button{width:36px;height:34px;border:0;border-radius:10px;background:#fff;font-weight:900;font-size:20px;box-shadow:0 2px 3px rgba(0,0,0,.1)}
+.stepper b{min-width:30px;text-align:center;font-size:17px}
+.seedBox{display:flex;gap:6px;align-items:center}
+.seedBox input{width:90px;font:inherit;font-weight:800;font-size:17px;padding:7px 8px;border:2px solid #dfe3e8;border-radius:12px;text-align:center}
+#custom .btn.big{width:100%}
 .intro{display:flex;gap:12px;align-items:flex-start;text-align:left;margin:8px 0}
 .introIco{flex:none;width:48px;height:48px;border-radius:50%;background:#eaf1ff;color:#2f6fe0;display:grid;place-items:center}
 .intro p{margin:2px 0 0;font-size:15px}
@@ -120,13 +132,14 @@ button{font:inherit;color:inherit;cursor:pointer}
   <div id="hint" class="hidden"></div>
   <section id="home" class="screen"></section>
   <section id="levels" class="screen hidden"></section>
+  <section id="custom" class="screen hidden"></section>
   <div id="modal" class="hidden"><div class="card"></div></div>
   <div id="toast" class="hidden"></div>
 </div>
 <script>
 (() => {
 'use strict';
-const WORKER_SRC = "'use strict';\n// CarSorter rules engine. Pure logic, no drawing. Shared by the game and the Node tools.\n\n/** Direction vectors, index 0..7: up, up-right, right, down-right, down, down-left, left, up-left. */\nconst DIRS = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];\nconst COLOR_KEYS = ['r', 'o', 'y', 'g', 'c', 'b', 'p'];\n/** Seats by car length in cells. */\nconst SEATS_BY_LEN = { 2: 4, 3: 6, 4: 10 };\nconst QUEUE_SORT_SIZE = 12;\n\n/**\n * @typedef {{i:number,x:number,y:number,dir:number,len:number,seats:number,color:string,where:'lot'|'spot'|'gone',band:boolean}} Car\n * @typedef {{car:number,filled:number,order:number}} Spot\n * @typedef {{y:number,h:number,d:number}} Band\n * @typedef {{w:number,h:number,band:Band|null,cars:Car[],queue:string[],qi:number,spots:(Spot|null)[],exits:number,parkSeq:number,status:'play'|'won'|'lost'}} State\n * @typedef {{w:number,h:number,s:number,b?:number[]|null,c:string,q:string}} LevelData\n */\n\n/** Parse the compact car string \"x,y,dir,len,color;...\" */\nfunction parseCars(str) {\n  if (!str) return [];\n  return str.split(';').map((t, i) => {\n    const [x, y, dir, len, color] = t.split(',');\n    const L = +len;\n    return { i, x: +x, y: +y, dir: +dir, len: L, seats: SEATS_BY_LEN[L], color, where: 'lot', band: false };\n  });\n}\n\nfunction encodeCars(cars) {\n  return cars.map(c => [c.x, c.y, c.dir, c.len, c.color].join(',')).join(';');\n}\n\n/** @param {LevelData} lv @returns {State} */\nfunction createState(lv) {\n  const band = lv.b ? { y: lv.b[0], h: lv.b[1], d: lv.b[2] } : null;\n  const cars = parseCars(lv.c);\n  if (band) for (const c of cars) c.band = inBand(band, c);\n  return {\n    w: lv.w, h: lv.h, band, cars,\n    queue: lv.q.split(''), qi: 0,\n    spots: Array(lv.s).fill(null),\n    exits: 0, parkSeq: 0, status: 'play',\n  };\n}\n\nfunction inBand(band, c) {\n  if (!band) return false;\n  for (const [, y] of carCells(c)) if (y < band.y || y >= band.y + band.h) return false;\n  return true;\n}\n\n/** Cells of a car, back first. @param {{x:number,y:number,dir:number,len:number}} c */\nfunction carCells(c) {\n  const [dx, dy] = DIRS[c.dir];\n  const out = [];\n  for (let k = 0; k < c.len; k++) out.push([c.x + dx * k, c.y + dy * k]);\n  return out;\n}\n\n/** Occupancy grid of cars in the lot: car index or -1. */\nfunction buildGrid(st) {\n  const g = new Int16Array(st.w * st.h).fill(-1);\n  for (const c of st.cars) if (c.where === 'lot') for (const [x, y] of carCells(c)) g[y * st.w + x] = c.i;\n  return g;\n}\n\nfunction cellAt(st, g, x, y) {\n  if (x < 0 || y < 0 || x >= st.w || y >= st.h) return -2;\n  return g[y * st.w + x];\n}\n\n/**\n * Path from the car's front to the lot edge.\n * Blocked by any car on the path, or (diagonal moves) by cars on both cells beside a corner.\n * @returns {{ok:boolean, cells:number[][]}} cells = free cells passed before leaving or being blocked\n */\nfunction exitPath(st, c, g = buildGrid(st)) {\n  const [dx, dy] = DIRS[c.dir];\n  let x = c.x + dx * (c.len - 1), y = c.y + dy * (c.len - 1);\n  const cells = [];\n  for (;;) {\n    const nx = x + dx, ny = y + dy;\n    if (nx < 0 || ny < 0 || nx >= st.w || ny >= st.h) return { ok: true, cells };\n    if (g[ny * st.w + nx] >= 0) return { ok: false, cells };\n    if (dx && dy && cellAt(st, g, x + dx, y) >= 0 && cellAt(st, g, x, y + dy) >= 0) return { ok: false, cells };\n    cells.push([nx, ny]);\n    x = nx; y = ny;\n  }\n}\n\n/** Cells beside the internal corners of a diagonal car (must stay empty at rest). */\nfunction flankCells(c) {\n  const [dx, dy] = DIRS[c.dir];\n  if (!dx || !dy) return [];\n  const out = [];\n  for (let k = 0; k < c.len - 1; k++) {\n    const x = c.x + dx * k, y = c.y + dy * k;\n    out.push([x + dx, y], [x, y + dy]);\n  }\n  return out;\n}\n\nfunction freeSpot(st) { return st.spots.indexOf(null); }\n\nfunction canExit(st, c, g) { return c.where === 'lot' && exitPath(st, c, g).ok; }\n\n/** The conveyor runs all the time: move every car on it one cell. Returns the cars moved. */\nfunction shiftBand(st, steps = 1) {\n  const moved = [];\n  if (!st.band) return moved;\n  for (const o of st.cars) if (o.where === 'lot' && o.band) {\n    o.x = (((o.x + st.band.d * steps) % st.w) + st.w) % st.w;\n    moved.push(o.i);\n  }\n  return moved;\n}\n\nfunction hasMoveNow(st) {\n  const g = buildGrid(st);\n  for (const c of st.cars) if (c.where === 'lot' && exitPath(st, c, g).ok) return true;\n  return false;\n}\n\n/** True when some tap can still make progress, now or after waiting for the conveyor. */\nfunction hasMove(st) {\n  if (freeSpot(st) < 0) return false;\n  if (hasMoveNow(st)) return true;\n  if (!st.band || !st.cars.some(c => c.where === 'lot' && c.band)) return false;\n  const xs = st.cars.map(c => c.x);\n  let found = false;\n  for (let k = 1; k < st.w && !found; k++) { shiftBand(st); found = hasMoveNow(st); }\n  st.cars.forEach((c, i) => { c.x = xs[i]; });\n  return found;\n}\n\n/** Tap a car in the lot. Mutates state, returns events. */\nfunction tap(st, i) {\n  if (st.status !== 'play') return [];\n  const c = st.cars[i];\n  if (!c || c.where !== 'lot') return [];\n  const p = exitPath(st, c);\n  if (!p.ok) return [{ t: 'bump', car: i, dist: p.cells.length }];\n  const si = freeSpot(st);\n  if (si < 0) return [{ t: 'refuse', car: i }];\n  return driveOut(st, c, si, p.cells, 'drive');\n}\n\n/** Lift booster: any lot car straight to a free spot. */\nfunction lift(st, i) {\n  if (st.status !== 'play') return [];\n  const c = st.cars[i];\n  if (!c || c.where !== 'lot') return [];\n  const si = freeSpot(st);\n  if (si < 0) return [];\n  return driveOut(st, c, si, [], 'lift');\n}\n\nfunction driveOut(st, c, si, cells, via) {\n  /** @type {any[]} */\n  const ev = [{ t: 'exit', car: c.i, spot: si, cells, via, from: { x: c.x, y: c.y } }];\n  c.where = 'spot';\n  st.spots[si] = { car: c.i, filled: 0, order: st.parkSeq++ };\n  st.exits++;\n  ev.push(...board(st));\n  ev.push(...endCheck(st));\n  return ev;\n}\n\n/** Board passengers while the front of the queue matches a parked car. */\nfunction board(st) {\n  const ev = [];\n  while (st.qi < st.queue.length) {\n    const col = st.queue[st.qi];\n    let best = -1;\n    for (let s = 0; s < st.spots.length; s++) {\n      const sp = st.spots[s];\n      if (!sp) continue;\n      const c = st.cars[sp.car];\n      if (c.color === col && sp.filled < c.seats && (best < 0 || sp.order < st.spots[best].order)) best = s;\n    }\n    if (best < 0) break;\n    const sp = st.spots[best];\n    const c = st.cars[sp.car];\n    sp.filled++;\n    ev.push({ t: 'board', car: c.i, spot: best, seat: sp.filled - 1, color: col, qi: st.qi });\n    st.qi++;\n    if (sp.filled === c.seats) {\n      c.where = 'gone';\n      st.spots[best] = null;\n      ev.push({ t: 'leave', car: c.i, spot: best });\n    }\n  }\n  return ev;\n}\n\nfunction endCheck(st) {\n  if (st.qi >= st.queue.length) { st.status = 'won'; return [{ t: 'win' }]; }\n  if (!hasMove(st)) { st.status = 'lost'; return [{ t: 'lose' }]; }\n  st.status = 'play';\n  return [];\n}\n\n/** Extra spot / Rescue. */\nfunction addSpot(st) {\n  st.spots.push(null);\n  /** @type {any[]} */\n  const ev = [{ t: 'addSpot', spot: st.spots.length - 1 }];\n  if (st.status === 'lost') ev.push(...endCheck(st));\n  return ev;\n}\n\n/** Regroup the next passengers by colour, colours of parked cars first. */\nfunction sortQueue(st) {\n  if (st.status !== 'play') return [];\n  const seg = st.queue.slice(st.qi, st.qi + QUEUE_SORT_SIZE);\n  const order = [];\n  const parked = st.spots.filter(Boolean).sort((a, b) => a.order - b.order);\n  for (const sp of parked) {\n    const col = st.cars[sp.car].color;\n    if (!order.includes(col) && seg.includes(col)) order.push(col);\n  }\n  for (const col of seg) if (!order.includes(col)) order.push(col);\n  const sorted = [];\n  for (const col of order) for (const q of seg) if (q === col) sorted.push(q);\n  st.queue.splice(st.qi, sorted.length, ...sorted);\n  /** @type {any[]} */\n  const ev = [{ t: 'sort', from: st.qi, colors: sorted }];\n  ev.push(...board(st));\n  ev.push(...endCheck(st));\n  return ev;\n}\n\nfunction cloneState(st) {\n  return {\n    ...st,\n    band: st.band ? { ...st.band } : null,\n    cars: st.cars.map(c => ({ ...c })),\n    queue: st.queue.slice(),\n    spots: st.spots.map(s => (s ? { ...s } : null)),\n  };\n}\n\n/** Level sanity: passengers per colour equal seats per colour, cars inside lot, no overlaps. */\nfunction validateLevel(lv) {\n  const st = createState(lv);\n  const errs = [];\n  const seats = {}, pass = {};\n  for (const c of st.cars) seats[c.color] = (seats[c.color] || 0) + c.seats;\n  for (const q of st.queue) pass[q] = (pass[q] || 0) + 1;\n  for (const k of new Set([...Object.keys(seats), ...Object.keys(pass)]))\n    if ((seats[k] || 0) !== (pass[k] || 0)) errs.push(`colour ${k}: ${seats[k] || 0} seats vs ${pass[k] || 0} passengers`);\n  const g = new Int16Array(st.w * st.h).fill(-1);\n  for (const c of st.cars) for (const [x, y] of carCells(c)) {\n    if (x < 0 || y < 0 || x >= st.w || y >= st.h) { errs.push(`car ${c.i} outside lot`); continue; }\n    if (g[y * st.w + x] >= 0) errs.push(`car ${c.i} overlaps car ${g[y * st.w + x]}`);\n    g[y * st.w + x] = c.i;\n  }\n  for (const c of st.cars) for (const [x, y] of flankCells(c)) {\n    const o = cellAt(st, g, x, y);\n    if (o >= 0) errs.push(`car ${o} sits beside diagonal car ${c.i}`);\n  }\n  if (st.band) for (const c of st.cars) {\n    const cells = carCells(c);\n    const inside = cells.filter(([, y]) => y >= st.band.y && y < st.band.y + st.band.h).length;\n    if (inside && inside !== cells.length) errs.push(`car ${c.i} is partly on the conveyor`);\n    if (inside && c.dir !== 0 && c.dir !== 4) errs.push(`conveyor car ${c.i} must face up or down`);\n  }\n  return errs;\n}\n\n/** Play a fixed order of car taps, letting the conveyor move one cell between taps; true if it wins. */\nfunction playOrder(lv, order) {\n  const st = createState(lv);\n  let first = true;\n  for (const i of order) {\n    if (!first) shiftBand(st);\n    first = false;\n    const ev = tap(st, i);\n    if (!ev.some(e => e.t === 'exit')) return false;\n    if (st.status !== 'play') break;\n  }\n  return st.status === 'won';\n}\n\n// Level generator, shared by the Node tool (tools/gen.mjs) and endless mode in the browser.\n// Builds each lot backwards (so a removal order always exists), writes the passenger queue from\n// that order, proves it by playing it, then rates difficulty with simulated players.\n\nfunction rngFrom(seed) {\n  let a = seed >>> 0;\n  return () => {\n    a = (a + 0x6D2B79F5) >>> 0;\n    let t = a;\n    t = Math.imul(t ^ (t >>> 15), t | 1);\n    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);\n    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n  };\n}\nconst pick = (r, arr) => arr[Math.floor(r() * arr.length)];\nfunction shuffle(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }\nfunction weighted(r, w) { // w: {key: weight}\n  let tot = 0; for (const k in w) tot += w[k];\n  let x = r() * tot; for (const k in w) { x -= w[k]; if (x <= 0) return k; }\n  return Object.keys(w)[0];\n}\n\n/** Level parameters by level number. Difficulty climbs quickly over the first ten levels. */\nfunction paramsFor(L) {\n  const early = Math.min(1, Math.max(0, (L - 3) / 7));   // 0 at L3 → 1 at L10\n  const t = Math.min(1, Math.max(0, (L - 10) / 50));     // 0 at L10 → 1 at L60\n  const x = Math.min(1, Math.max(0, (L - 60) / 20));     // expert stretch L60 → L80\n  const hard = L % 10 === 0 && L >= 10;\n  const afterHard = L % 10 === 1 && L >= 11;\n  const p = {\n    w: L < 11 ? 7 : L < 31 ? 8 : 9,\n    h: L < 11 ? 10 : L < 31 ? 11 : 12,\n    n: Math.round(L < 11 ? 9 + early * 6 : 15 + t * 10 + x * 2),\n    k: L < 4 ? 3 : L < 7 ? 4 : L < 15 ? 5 : L < 31 ? 6 : 7,\n    sizes: L < 6 ? { 2: 5, 3: 3, 4: 1 } : { 2: 5, 3: 4, 4: 2 },\n    pDiag: L < 11 ? 0 : L === 11 ? 0.35 : 0.22,\n    band: L === 20 || (L > 20 && (L % 3 === 2 || L % 7 === 0)),\n    pPark: 0.4 + 0.12 * early + 0.1 * t + 0.05 * x,\n    stick: 0.6 - 0.2 * early - 0.15 * t - 0.05 * x,\n    blockBias: 1.5 + 1 * early + 0.5 * t,\n    target: L < 11 ? 0.6 - 0.25 * early : 0.35 - 0.2 * t - 0.05 * x,\n    randCap: L < 4 ? 1 : L < 11 ? 0.45 - 0.2 * early : 0.2,\n    bandCars: L < 30 ? 3 : 4,\n  };\n  if (hard) { p.target = Math.max(0.04, p.target - 0.15); p.n += 2; p.pPark += 0.08; p.stick -= 0.08; }\n  if (afterHard) { p.target += 0.15; p.n -= 2; }\n  if (L === 20) { p.n = 14; p.k = 5; p.pDiag = 0; p.target = 0.45; }\n  if (L === 11) { p.target = 0.4; }\n  return p;\n}\n\nconst TUTORIAL = {\n  1: { w: 5, h: 6, n: 3, k: 2, sizes: { 2: 1 }, pDiag: 0, band: false, pPark: 0.0, stick: 1, blockBias: 0, target: 1, randCap: 1 },\n  2: { w: 6, h: 8, n: 6, k: 3, sizes: { 2: 3, 3: 1 }, pDiag: 0, band: false, pPark: 0.3, stick: 0.75, blockBias: 3, target: 0.75, randCap: 1 },\n};\n\nfunction bandFor(p, r) {\n  if (!p.band) return null;\n  const y = Math.floor(p.h / 2) - 1;\n  return { y, h: 3, d: r() < 0.5 ? 1 : -1 };\n}\n\nfunction cellsInBand(band, cells) {\n  if (!band) return 0;\n  return cells.filter(([, y]) => y >= band.y && y < band.y + band.h).length;\n}\n\n/** Place cars backwards. Returns cars in removal order (index 0 leaves first). */\nfunction placeCars(p, r, band) {\n  const placed = []; // placement order (last placed leaves first)\n  const st = { w: p.w, h: p.h, cars: placed, band };\n  let fails = 0;\n  while (placed.length < p.n && fails < 40) {\n    // Going back one exit in time: conveyor cars move one cell against the belt.\n    if (band && placed.length) for (const c of placed) if (c.band) c.x = (c.x - band.d + p.w) % p.w;\n    const g = buildGrid(st);\n    const reserved = new Set();\n    for (const c of placed) for (const [x, y] of flankCells(c)) reserved.add(y * p.w + x);\n    const needs = placed.map(c => exitPath(st, c, g).cells.map(([x, y]) => y * p.w + x));\n    const cands = [];\n    for (let a = 0; a < 120 && cands.length < 14; a++) {\n      let len = +weighted(r, p.sizes);\n      const diag = r() < p.pDiag;\n      let dir = diag ? pick(r, [1, 3, 5, 7]) : pick(r, [0, 2, 4, 6]);\n      let y = Math.floor(r() * p.h);\n      const bandCount = placed.filter(o => o.band).length;\n      if (band && bandCount < p.bandCars && r() < 0.6) { // aim a car at the conveyor\n        len = r() < 0.6 ? 2 : 3;\n        dir = r() < 0.5 ? 0 : 4;\n        y = band.y + Math.floor(r() * (band.h - len + 1));\n        if (dir === 0) y += len - 1; // back end is the bottom cell when facing up\n      }\n      const c = { i: placed.length, x: Math.floor(r() * p.w), y, dir, len, seats: SEATS_BY_LEN[len], color: 'r', where: 'lot', band: false };\n      const cells = carCells(c);\n      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= p.w || y >= p.h || g[y * p.w + x] >= 0 || reserved.has(y * p.w + x))) continue;\n      const nb = cellsInBand(band, cells);\n      if (nb && (nb !== cells.length || (dir !== 0 && dir !== 4))) continue;\n      c.band = nb > 0;\n      if (flankCells(c).some(([x, y]) => x >= 0 && y >= 0 && x < p.w && y < p.h && g[y * p.w + x] >= 0)) continue;\n      if (!exitPath(st, c, g).ok) continue;\n      const set = new Set(cells.map(([x, y]) => y * p.w + x));\n      let score = 0;\n      for (const nd of needs) if (nd.some(k => set.has(k))) score++;\n      cands.push({ c, score });\n    }\n    if (!cands.length) { fails++; if (band && placed.length) for (const c of placed) if (c.band) c.x = (c.x + band.d) % p.w; continue; }\n    const ws = cands.map(o => Math.pow(1 + o.score, p.blockBias));\n    let x = r() * ws.reduce((s, v) => s + v, 0), chosen = cands[0];\n    for (let k = 0; k < cands.length; k++) { x -= ws[k]; if (x <= 0) { chosen = cands[k]; break; } }\n    placed.push(chosen.c);\n    fails = 0;\n  }\n  const order = placed.slice().reverse();\n  order.forEach((c, i) => { c.i = i; });\n  return order;\n}\n\nfunction colourCars(cars, p, r) {\n  const cols = shuffle(r, COLOR_KEYS.slice()).slice(0, p.k);\n  const bag = [];\n  while (bag.length < cars.length) bag.push(...shuffle(r, cols.slice()));\n  shuffle(r, bag.length > cars.length ? bag.slice(0, cars.length) : bag).forEach((col, i) => { cars[i].color = col; });\n  // make sure every chosen colour appears at least once is not required\n}\n\n/** Write the queue so that tapping cars in index order wins with `spots` spots. */\nfunction makeQueue(cars, spots, p, r) {\n  const parked = []; // {car, left, order}\n  let next = 0, seq = 0, last = null;\n  const q = [];\n  while (next < cars.length || parked.length) {\n    const canPark = next < cars.length && parked.length < spots;\n    if (!parked.length || (canPark && r() < p.pPark)) {\n      const c = cars[next++];\n      parked.push({ car: c, left: c.seats, order: seq++ });\n      continue;\n    }\n    let col;\n    const cols = parked.map(o => o.car.color);\n    if (last && cols.includes(last) && r() < p.stick) col = last;\n    else {\n      const w = {};\n      for (const o of parked) w[o.car.color] = (w[o.car.color] || 0) + o.left;\n      col = weighted(r, w);\n    }\n    q.push(col); last = col;\n    let best = null;\n    for (const o of parked) if (o.car.color === col && (!best || o.order < best.order)) best = o;\n    best.left--;\n    if (!best.left) parked.splice(parked.indexOf(best), 1);\n  }\n  return q.join('');\n}\n\n/** Simulated players. smart = prefers cars whose colour is coming up soon; both may wait for the conveyor. */\nfunction playouts(lv, n, smartness, r) {\n  const base = createState(lv);\n  let wins = 0;\n  for (let k = 0; k < n; k++) {\n    const st = cloneState(base);\n    for (let guard = 0; guard < 400 && st.status === 'play'; guard++) {\n      if (freeSpot(st) < 0) break;\n      const offsets = st.band ? st.w : 1;\n      const smart = r() < smartness;\n      const soon = st.queue.slice(st.qi, st.qi + 4);\n      const parkedCols = new Set(st.spots.filter(Boolean).map(s => st.cars[s.car].color));\n      const want = soon.find(col => !parkedCols.has(col));\n      let pickCar = null, any = [];\n      const start = Math.floor(r() * offsets);\n      for (let o = 0; o < offsets; o++) {\n        if (o) shiftBand(st);\n        const g = buildGrid(st);\n        const ok = st.cars.filter(c => c.where === 'lot' && exitPath(st, c, g).ok);\n        if (!ok.length) continue;\n        if (o === start || !any.length) any = ok.map(c => ({ c, o }));\n        if (smart && !pickCar) {\n          const good = want ? ok.filter(c => c.color === want) : ok.filter(c => soon.includes(c.color));\n          if (good.length) pickCar = { c: pick(r, good), o };\n        }\n      }\n      if (st.band) shiftBand(st); // back to where we started (offsets steps = full turn)\n      const choice = pickCar || (any.length ? pick(r, any) : null);\n      if (!choice) break;\n      if (st.band) shiftBand(st, choice.o);\n      tap(st, choice.c.i);\n    }\n    if (st.status === 'won') wins++;\n  }\n  return wins / n;\n}\n\n/** Try several seeded candidates; keep the one whose simulated win rate is nearest the target. */\nfunction searchLevel(p, seedOf, rrSeedOf, tries, nSmart, nRand, check) {\n  let best = null;\n  for (let t = 0; t < tries; t++) {\n    const r = rngFrom(seedOf(t));\n    const band = bandFor(p, r);\n    const cars = placeCars(p, r, band);\n    if (cars.length < Math.max(3, p.n - 3)) continue;\n    if (band && cars.filter(c => c.band).length < p.bandCars) continue;\n    colourCars(cars, p, r);\n    const lv = { w: p.w, h: p.h, s: 4, b: band ? [band.y, band.h, band.d] : null, c: encodeCars(cars), q: '' };\n    lv.q = makeQueue(createState({ ...lv, q: '' }).cars, 4, p, r);\n    if (validateLevel(lv).length) continue;\n    if (!playOrder(lv, cars.map(c => c.i))) continue;\n    const blockers = countBlocked(lv);\n    if (!check(cars, blockers)) continue;\n    const rr = rngFrom(rrSeedOf(t));\n    const rand = playouts(lv, nRand, 0, rr);\n    const win = 0.6 * playouts(lv, nSmart, 0.85, rr) + 0.4 * rand;\n    const score = Math.abs(win - p.target) + 2 * Math.max(0, rand - p.randCap) - 0.002 * cars.length;\n    if (!best || score < best.score) best = { lv, score, win, rand, blockers };\n  }\n  return best;\n}\n\n/** A main level. Same seeds as the shipped levels. */\nfunction generate(L, seedBase = 1000) {\n  const p = TUTORIAL[L] || paramsFor(L);\n  return searchLevel(p, t => seedBase * 7919 + L * 131 + t, t => L * 17 + t, L <= 2 ? 30 : 60, 140, 120,\n    (cars, blockers) => !(L === 3 && !cars.some(c => c.len === 4)) && !(L === 1 && blockers));\n}\n\n/** Endless level k: starts near level 30 difficulty, reaches the expert levels by k = 50, then varies. */\nfunction endlessParams(k) {\n  let vL = k <= 50 ? Math.min(79, 30 + Math.round(k * 0.62)) : 61 + ((k * 7) % 19);\n  while (vL % 10 === 0 || vL % 10 === 1) vL++;\n  const p = { ...paramsFor(vL) };\n  if (k % 10 === 0) { p.target = Math.max(0.04, p.target - 0.12); p.n += 2; p.pPark += 0.08; p.stick -= 0.08; }\n  if (k % 10 === 1 && k > 1) { p.target += 0.12; p.n -= 2; }\n  p.band = k % 3 === 0;\n  p.bandCars = 4;\n  return p;\n}\n\n/** The same k always gives the same level. */\nfunction generateEndless(k) {\n  const p = endlessParams(k);\n  let b = searchLevel(p, t => 900001 + k * 7919 + t, t => 40000 + k * 17 + t, 12, 50, 40, () => true);\n  if (!b) b = searchLevel(p, t => 950001 + k * 7919 + t, t => 60000 + k * 17 + t, 40, 30, 20, () => true);\n  return b ? b.lv : null;\n}\n\nfunction countBlocked(lv) {\n  const st = createState(lv);\n  const g = buildGrid(st);\n  return st.cars.filter(c => !exitPath(st, c, g).ok).length;\n}\n\nonmessage = e => { const k = e.data.k; postMessage({ k, lv: generateEndless(k) }); };\n";
+const WORKER_SRC = "'use strict';\n// CarSorter rules engine. Pure logic, no drawing. Shared by the game and the Node tools.\n\n/** Direction vectors, index 0..7: up, up-right, right, down-right, down, down-left, left, up-left. */\nconst DIRS = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];\nconst COLOR_KEYS = ['r', 'o', 'y', 'g', 'c', 'b', 'p'];\n/** Seats by car length in cells. */\nconst SEATS_BY_LEN = { 2: 4, 3: 6, 4: 10 };\nconst QUEUE_SORT_SIZE = 12;\n\n/**\n * @typedef {{i:number,x:number,y:number,dir:number,len:number,seats:number,color:string,where:'lot'|'spot'|'gone',band:boolean}} Car\n * @typedef {{car:number,filled:number,order:number}} Spot\n * @typedef {{y:number,h:number,d:number}} Band\n * @typedef {{w:number,h:number,band:Band|null,cars:Car[],queue:string[],qi:number,spots:(Spot|null)[],exits:number,parkSeq:number,status:'play'|'won'|'lost'}} State\n * @typedef {{w:number,h:number,s:number,b?:number[]|null,c:string,q:string}} LevelData\n */\n\n/**\n * Parse the compact car string \"x,y,dir,len,color[,flags];...\"\n * flags: 'h' mystery car (colour hidden), 'L<colour>' locked until a car of that colour leaves, 'G<n>' waits in garage n.\n */\nfunction parseCars(str) {\n  if (!str) return [];\n  return str.split(';').map((t, i) => {\n    const [x, y, dir, len, color, flags = ''] = t.split(',');\n    const L = +len;\n    const lock = (flags.match(/L([a-z])/) || [])[1] || null;\n    const gm = flags.match(/G(\\d+)/);\n    const garage = gm ? +gm[1] : -1;\n    return { i, x: +x, y: +y, dir: +dir, len: L, seats: SEATS_BY_LEN[L], color, where: garage >= 0 ? 'garage' : 'lot', band: false, hidden: flags.includes('h'), lock, garage };\n  });\n}\n\nfunction encodeCars(cars) {\n  return cars.map(c => {\n    const f = (c.hidden ? 'h' : '') + (c.lock ? 'L' + c.lock : '') + (c.garage >= 0 ? 'G' + c.garage : '');\n    return [c.x, c.y, c.dir, c.len, c.color].join(',') + (f ? ',' + f : '');\n  }).join(';');\n}\n\n/** Cones: \"x,y;x,y\" → cell indices. */\nfunction parseCones(str, w) {\n  if (!str) return [];\n  return str.split(';').map(t => { const [x, y] = t.split(','); return +y * w + +x; });\n}\n\n/** @param {LevelData} lv @returns {State} */\nfunction createState(lv) {\n  const band = lv.b ? { y: lv.b[0], h: lv.b[1], d: lv.b[2] } : null;\n  const cars = parseCars(lv.c);\n  if (band) for (const c of cars) c.band = inBand(band, c);\n  const st = {\n    w: lv.w, h: lv.h, band, cars,\n    queue: lv.q.split(''), qi: 0,\n    spots: Array(lv.s).fill(null),\n    exits: 0, parkSeq: 0, status: 'play',\n    cones: parseCones(lv.k, lv.w),\n    garages: (lv.g || []).map(([x, y, dir], gi) => ({ x, y, dir, queue: cars.filter(c => c.garage === gi).map(c => c.i) })),\n    keys: [], // colours that have left the lot (unlock chained cars)\n    mq: !!lv.mq, // mystery passengers\n  };\n  spawnGarages(st);\n  revealFree(st);\n  return st;\n}\n\n/** Garages release their next car as soon as the cells in front are free. */\nfunction spawnGarages(st) {\n  const ev = [];\n  if (!st.garages || !st.garages.length) return ev;\n  const g = buildGrid(st);\n  for (let gi = 0; gi < st.garages.length; gi++) {\n    const G = st.garages[gi];\n    if (!G.queue.length) continue;\n    const c = st.cars[G.queue[0]];\n    const [dx, dy] = DIRS[G.dir];\n    const probe = { x: G.x + dx, y: G.y + dy, dir: G.dir, len: c.len };\n    if (carCells(probe).some(([x, y]) => cellAt(st, g, x, y) !== -1)) continue;\n    G.queue.shift();\n    c.x = probe.x; c.y = probe.y; c.dir = G.dir; c.where = 'lot';\n    for (const [x, y] of carCells(c)) g[y * st.w + x] = c.i;\n    ev.push({ t: 'spawn', car: c.i, garage: gi, x: c.x, y: c.y, dir: c.dir });\n  }\n  return ev;\n}\n\n/** Mystery cars stay grey while blocked; once their way out is clear they show their colour (for good). */\nfunction revealFree(st) {\n  const hid = st.cars.filter(o => o.hidden && o.where === 'lot');\n  if (!hid.length) return [];\n  const g = buildGrid(st);\n  const shown = hid.filter(o => exitPath(st, o, g).ok);\n  for (const o of shown) o.hidden = false;\n  return shown.length ? [{ t: 'reveal', cars: shown.map(o => o.i) }] : [];\n}\n\nfunction isLocked(st, c) { return !!c.lock && !st.keys.includes(c.lock); }\n\nfunction inBand(band, c) {\n  if (!band) return false;\n  for (const [, y] of carCells(c)) if (y < band.y || y >= band.y + band.h) return false;\n  return true;\n}\n\n/** Cells of a car, back first. @param {{x:number,y:number,dir:number,len:number}} c */\nfunction carCells(c) {\n  const [dx, dy] = DIRS[c.dir];\n  const out = [];\n  for (let k = 0; k < c.len; k++) out.push([c.x + dx * k, c.y + dy * k]);\n  return out;\n}\n\nconst WALL = -3;\n/** Occupancy grid: car index, WALL for cones and garages, or -1 for free. */\nfunction buildGrid(st) {\n  const g = new Int16Array(st.w * st.h).fill(-1);\n  if (st.cones) for (const k of st.cones) g[k] = WALL;\n  if (st.garages) for (const G of st.garages) g[G.y * st.w + G.x] = WALL;\n  for (const c of st.cars) if (c.where === 'lot') for (const [x, y] of carCells(c)) g[y * st.w + x] = c.i;\n  return g;\n}\n\nconst taken = v => v >= 0 || v === WALL;\n\nfunction cellAt(st, g, x, y) {\n  if (x < 0 || y < 0 || x >= st.w || y >= st.h) return -2;\n  return g[y * st.w + x];\n}\n\n/**\n * Path from the car's front to the lot edge.\n * Blocked by any car on the path, or (diagonal moves) by cars on both cells beside a corner.\n * @returns {{ok:boolean, cells:number[][]}} cells = free cells passed before leaving or being blocked\n */\nfunction exitPath(st, c, g = buildGrid(st)) {\n  const [dx, dy] = DIRS[c.dir];\n  let x = c.x + dx * (c.len - 1), y = c.y + dy * (c.len - 1);\n  const cells = [];\n  for (;;) {\n    const nx = x + dx, ny = y + dy;\n    if (nx < 0 || ny < 0 || nx >= st.w || ny >= st.h) return { ok: true, cells };\n    if (g[ny * st.w + nx] !== -1) return { ok: false, cells };\n    if (dx && dy && taken(cellAt(st, g, x + dx, y)) && taken(cellAt(st, g, x, y + dy))) return { ok: false, cells };\n    cells.push([nx, ny]);\n    x = nx; y = ny;\n  }\n}\n\n/** Cells beside the internal corners of a diagonal car (must stay empty at rest). */\nfunction flankCells(c) {\n  const [dx, dy] = DIRS[c.dir];\n  if (!dx || !dy) return [];\n  const out = [];\n  for (let k = 0; k < c.len - 1; k++) {\n    const x = c.x + dx * k, y = c.y + dy * k;\n    out.push([x + dx, y], [x, y + dy]);\n  }\n  return out;\n}\n\nfunction freeSpot(st) { return st.spots.indexOf(null); }\n\nfunction canExit(st, c, g) { return c.where === 'lot' && exitPath(st, c, g).ok; }\n\n/** The conveyor runs all the time: move every car on it one cell. Returns the cars moved. */\nfunction shiftBand(st, steps = 1) {\n  const moved = [];\n  if (!st.band) return moved;\n  for (const o of st.cars) if (o.where === 'lot' && o.band) {\n    o.x = (((o.x + st.band.d * steps) % st.w) + st.w) % st.w;\n    moved.push(o.i);\n  }\n  return moved;\n}\n\n/** Can this car drive out right now (in the lot, not chained, path clear)? */\nfunction canMove(st, c, g) { return c.where === 'lot' && !isLocked(st, c) && exitPath(st, c, g).ok; }\n\nfunction hasMoveNow(st) {\n  const g = buildGrid(st);\n  for (const c of st.cars) if (canMove(st, c, g)) return true;\n  return false;\n}\n\n/** True when some tap can still make progress, now or after waiting for the conveyor. */\nfunction hasMove(st) {\n  if (freeSpot(st) < 0) return false;\n  if (hasMoveNow(st)) return true;\n  if (!st.band || !st.cars.some(c => c.where === 'lot' && c.band)) return false;\n  const xs = st.cars.map(c => c.x);\n  let found = false;\n  for (let k = 1; k < st.w && !found; k++) { shiftBand(st); found = hasMoveNow(st); }\n  st.cars.forEach((c, i) => { c.x = xs[i]; });\n  return found;\n}\n\n/** Tap a car in the lot. Mutates state, returns events. */\nfunction tap(st, i) {\n  if (st.status !== 'play') return [];\n  const c = st.cars[i];\n  if (!c || c.where !== 'lot') return [];\n  if (isLocked(st, c)) return [{ t: 'locked', car: i }];\n  const p = exitPath(st, c);\n  if (!p.ok) return [{ t: 'bump', car: i, dist: p.cells.length }];\n  const si = freeSpot(st);\n  if (si < 0) return [{ t: 'refuse', car: i }];\n  return driveOut(st, c, si, p.cells, 'drive');\n}\n\n/** Lift booster: any lot car straight to a free spot. */\nfunction lift(st, i) {\n  if (st.status !== 'play') return [];\n  const c = st.cars[i];\n  if (!c || c.where !== 'lot') return [];\n  const si = freeSpot(st);\n  if (si < 0) return [];\n  return driveOut(st, c, si, [], 'lift');\n}\n\nfunction driveOut(st, c, si, cells, via) {\n  /** @type {any[]} */\n  const ev = [];\n  // a mystery car lifted out shows its colour on the way\n  if (c.hidden) { c.hidden = false; ev.push({ t: 'reveal', cars: [c.i] }); }\n  ev.push({ t: 'exit', car: c.i, spot: si, cells, via, from: { x: c.x, y: c.y } });\n  c.where = 'spot';\n  c.lock = null;\n  st.spots[si] = { car: c.i, filled: 0, order: st.parkSeq++ };\n  st.exits++;\n  if (!st.keys.includes(c.color)) {\n    st.keys.push(c.color);\n    const freed = st.cars.filter(o => o.where !== 'spot' && o.where !== 'gone' && o.lock === c.color);\n    if (freed.length) ev.push({ t: 'unlock', cars: freed.map(o => o.i), color: c.color });\n  }\n  ev.push(...spawnGarages(st));\n  ev.push(...revealFree(st));\n  ev.push(...board(st));\n  ev.push(...endCheck(st));\n  return ev;\n}\n\n/** Board passengers while the front of the queue matches a parked car. */\nfunction board(st) {\n  const ev = [];\n  while (st.qi < st.queue.length) {\n    const col = st.queue[st.qi];\n    let best = -1;\n    for (let s = 0; s < st.spots.length; s++) {\n      const sp = st.spots[s];\n      if (!sp) continue;\n      const c = st.cars[sp.car];\n      if (c.color === col && sp.filled < c.seats && (best < 0 || sp.order < st.spots[best].order)) best = s;\n    }\n    if (best < 0) break;\n    const sp = st.spots[best];\n    const c = st.cars[sp.car];\n    sp.filled++;\n    ev.push({ t: 'board', car: c.i, spot: best, seat: sp.filled - 1, color: col, qi: st.qi });\n    st.qi++;\n    if (sp.filled === c.seats) {\n      c.where = 'gone';\n      st.spots[best] = null;\n      ev.push({ t: 'leave', car: c.i, spot: best });\n    }\n  }\n  return ev;\n}\n\nfunction endCheck(st) {\n  if (st.qi >= st.queue.length) { st.status = 'won'; return [{ t: 'win' }]; }\n  if (!hasMove(st)) { st.status = 'lost'; return [{ t: 'lose' }]; }\n  st.status = 'play';\n  return [];\n}\n\n/** Extra spot / Rescue. */\nfunction addSpot(st) {\n  st.spots.push(null);\n  /** @type {any[]} */\n  const ev = [{ t: 'addSpot', spot: st.spots.length - 1 }];\n  if (st.status === 'lost') ev.push(...endCheck(st));\n  return ev;\n}\n\n/** Regroup the next passengers by colour, colours of parked cars first. */\nfunction sortQueue(st) {\n  if (st.status !== 'play') return [];\n  const seg = st.queue.slice(st.qi, st.qi + QUEUE_SORT_SIZE);\n  const order = [];\n  const parked = st.spots.filter(Boolean).sort((a, b) => a.order - b.order);\n  for (const sp of parked) {\n    const col = st.cars[sp.car].color;\n    if (!order.includes(col) && seg.includes(col)) order.push(col);\n  }\n  for (const col of seg) if (!order.includes(col)) order.push(col);\n  const sorted = [];\n  for (const col of order) for (const q of seg) if (q === col) sorted.push(q);\n  st.queue.splice(st.qi, sorted.length, ...sorted);\n  /** @type {any[]} */\n  const ev = [{ t: 'sort', from: st.qi, colors: sorted }];\n  ev.push(...board(st));\n  ev.push(...endCheck(st));\n  return ev;\n}\n\nfunction cloneState(st) {\n  return {\n    ...st,\n    band: st.band ? { ...st.band } : null,\n    cars: st.cars.map(c => ({ ...c })),\n    queue: st.queue.slice(),\n    spots: st.spots.map(s => (s ? { ...s } : null)),\n    cones: (st.cones || []).slice(),\n    garages: (st.garages || []).map(G => ({ ...G, queue: G.queue.slice() })),\n    keys: (st.keys || []).slice(),\n  };\n}\n\n/** Level sanity: passengers per colour equal seats per colour, cars inside lot, no overlaps. */\nfunction validateLevel(lv) {\n  const st = createState({ ...lv });\n  const errs = [];\n  const seats = {}, pass = {};\n  for (const c of st.cars) seats[c.color] = (seats[c.color] || 0) + c.seats;\n  for (const q of st.queue) pass[q] = (pass[q] || 0) + 1;\n  for (const k of new Set([...Object.keys(seats), ...Object.keys(pass)]))\n    if ((seats[k] || 0) !== (pass[k] || 0)) errs.push(`colour ${k}: ${seats[k] || 0} seats vs ${pass[k] || 0} passengers`);\n  const g = new Int16Array(st.w * st.h).fill(-1);\n  for (const k of st.cones) { if (k < 0 || k >= st.w * st.h) errs.push('cone outside lot'); else g[k] = WALL; }\n  for (const G of st.garages) {\n    if (G.x < 0 || G.y < 0 || G.x >= st.w || G.y >= st.h) errs.push('garage outside lot');\n    else if (g[G.y * st.w + G.x] !== -1) errs.push('garage on something'); else g[G.y * st.w + G.x] = WALL;\n  }\n  for (const c of st.cars) {\n    if (c.where !== 'lot') continue;\n    for (const [x, y] of carCells(c)) {\n      if (x < 0 || y < 0 || x >= st.w || y >= st.h) { errs.push(`car ${c.i} outside lot`); continue; }\n      if (g[y * st.w + x] !== -1) errs.push(`car ${c.i} overlaps ${g[y * st.w + x]}`);\n      g[y * st.w + x] = c.i;\n    }\n  }\n  for (const c of st.cars) if (c.where === 'lot') for (const [x, y] of flankCells(c)) {\n    const o = cellAt(st, g, x, y);\n    if (o >= 0) errs.push(`car ${o} sits beside diagonal car ${c.i}`);\n  }\n  if (st.band) for (const c of st.cars) {\n    if (c.where !== 'lot') continue;\n    const cells = carCells(c);\n    const inside = cells.filter(([, y]) => y >= st.band.y && y < st.band.y + st.band.h).length;\n    if (inside && inside !== cells.length) errs.push(`car ${c.i} is partly on the conveyor`);\n    if (inside && c.dir !== 0 && c.dir !== 4) errs.push(`conveyor car ${c.i} must face up or down`);\n  }\n  if (st.band) {\n    const inBandCell = k => { const y = Math.floor(k / st.w); return y >= st.band.y && y < st.band.y + st.band.h; };\n    if (st.cones.some(inBandCell)) errs.push('cone on the conveyor');\n    if (st.garages.some(G => inBandCell(G.y * st.w + G.x))) errs.push('garage on the conveyor');\n  }\n  return errs;\n}\n\n/** Play a fixed order, waiting for the conveyor (up to one full turn) before each tap when needed; true if it wins. */\nfunction playOrderWait(lv, order) {\n  const st = createState(lv);\n  for (const i of order) {\n    let done = false;\n    for (let k = 0; k < (st.band ? st.w : 1) && !done; k++) {\n      if (k) shiftBand(st);\n      const ev = tap(st, i);\n      done = ev.some(e => e.t === 'exit');\n    }\n    if (!done) return false;\n    if (st.status !== 'play') break;\n  }\n  return st.status === 'won';\n}\n\n/** Play a fixed order of car taps, letting the conveyor move one cell between taps; true if it wins. */\nfunction playOrder(lv, order) {\n  const st = createState(lv);\n  let first = true;\n  for (const i of order) {\n    if (!first) shiftBand(st);\n    first = false;\n    const ev = tap(st, i);\n    if (!ev.some(e => e.t === 'exit')) return false;\n    if (st.status !== 'play') break;\n  }\n  return st.status === 'won';\n}\n\n// Level generator, shared by the Node tool (tools/gen.mjs) and endless mode in the browser.\n// Builds each lot backwards (so a removal order always exists), writes the passenger queue from\n// that order, proves it by playing it, then rates difficulty with simulated players.\n\nfunction rngFrom(seed) {\n  let a = seed >>> 0;\n  return () => {\n    a = (a + 0x6D2B79F5) >>> 0;\n    let t = a;\n    t = Math.imul(t ^ (t >>> 15), t | 1);\n    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);\n    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n  };\n}\nconst pick = (r, arr) => arr[Math.floor(r() * arr.length)];\nfunction shuffle(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }\nfunction weighted(r, w) { // w: {key: weight}\n  let tot = 0; for (const k in w) tot += w[k];\n  let x = r() * tot; for (const k in w) { x -= w[k]; if (x <= 0) return k; }\n  return Object.keys(w)[0];\n}\n\n/** Level parameters by level number. Difficulty climbs quickly over the first ten levels. */\nfunction paramsFor(L) {\n  const early = Math.min(1, Math.max(0, (L - 3) / 7));   // 0 at L3 → 1 at L10\n  const t = Math.min(1, Math.max(0, (L - 10) / 50));     // 0 at L10 → 1 at L60\n  const x = Math.min(1, Math.max(0, (L - 60) / 20));     // expert stretch L60 → L80\n  const hard = L % 10 === 0 && L >= 10;\n  const afterHard = L % 10 === 1 && L >= 11;\n  const p = {\n    w: L < 11 ? 7 : L < 31 ? 8 : 9,\n    h: L < 11 ? 10 : L < 31 ? 11 : 12,\n    n: Math.round(L < 11 ? 9 + early * 6 : 15 + t * 10 + x * 2),\n    k: L < 4 ? 3 : L < 7 ? 4 : L < 15 ? 5 : L < 31 ? 6 : 7,\n    sizes: L < 6 ? { 2: 5, 3: 3, 4: 1 } : { 2: 5, 3: 4, 4: 2 },\n    pDiag: L < 11 ? 0 : L === 11 ? 0.35 : 0.22,\n    band: L === 20 || (L > 20 && (L % 3 === 2 || L % 7 === 0)),\n    pPark: 0.4 + 0.12 * early + 0.1 * t + 0.05 * x,\n    stick: 0.6 - 0.2 * early - 0.15 * t - 0.05 * x,\n    blockBias: 1.5 + 1 * early + 0.5 * t,\n    target: L < 11 ? 0.6 - 0.25 * early : 0.35 - 0.2 * t - 0.05 * x,\n    randCap: L < 4 ? 1 : L < 11 ? 0.45 - 0.2 * early : 0.2,\n    bandCars: L < 30 ? 3 : 4,\n  };\n  if (hard) { p.target = Math.max(0.04, p.target - 0.15); p.n += 2; p.pPark += 0.08; p.stick -= 0.08; }\n  if (afterHard) { p.target += 0.15; p.n -= 2; }\n  if (L === 20) { p.n = 14; p.k = 5; p.pDiag = 0; p.target = 0.45; }\n  if (L === 11) { p.target = 0.4; }\n  if (L > 80) Object.assign(p, mechanicsFor(L));\n  return p;\n}\n\n/** Levels 81–180: a new obstacle every 20 levels, earlier ones mixing back in. */\nfunction mechanicsFor(L) {\n  const r = rngFrom(L * 7741);\n  const stage = Math.min(4, Math.floor((L - 81) / 20)); // 0 mystery cars, 1 garages, 2 cones, 3 locked cars, 4 mystery passengers\n  const within = (L - 81) % 20;\n  const m = { n: 18 + Math.round(within / 5), target: L % 10 === 0 ? 0.06 : L % 10 === 1 ? 0.3 : 0.16, randCap: 0.15 };\n  const old = () => r() < 0.45; // sometimes bring back an earlier obstacle\n  if (stage === 0 || (stage > 0 && old())) m.mystery = 3 + Math.floor(r() * 4);\n  if (stage === 1 || (stage > 1 && old())) { m.garages = within > 12 && stage === 1 ? 2 : 1; m.gCars = 2 + Math.floor(r() * 2); }\n  if (stage === 2 || (stage > 2 && old())) m.cones = 3 + Math.floor(r() * 4);\n  if (stage === 3 || (stage > 3 && old())) m.locks = 2 + Math.floor(r() * 3);\n  if (stage === 4) m.mq = true;\n  if (m.garages) m.n -= m.garages * m.gCars; // garage cars count towards the total\n  if (m.locks || m.cones) m.n -= 1;\n  if (within < 2) { m.target += 0.12; m.n -= 3; } // gentle first levels of each new obstacle\n  return m;\n}\n\nconst TUTORIAL = {\n  1: { w: 5, h: 6, n: 3, k: 2, sizes: { 2: 1 }, pDiag: 0, band: false, pPark: 0.0, stick: 1, blockBias: 0, target: 1, randCap: 1 },\n  2: { w: 6, h: 8, n: 6, k: 3, sizes: { 2: 3, 3: 1 }, pDiag: 0, band: false, pPark: 0.3, stick: 0.75, blockBias: 3, target: 0.75, randCap: 1 },\n};\n\nfunction bandFor(p, r) {\n  if (!p.band) return null;\n  const y = Math.floor(p.h / 2) - 1;\n  return { y, h: 3, d: r() < 0.5 ? 1 : -1 };\n}\n\nfunction cellsInBand(band, cells) {\n  if (!band) return 0;\n  return cells.filter(([, y]) => y >= band.y && y < band.y + band.h).length;\n}\n\n/** Place cars backwards. Returns cars in removal order (index 0 leaves first). */\nfunction placeCars(p, r, band, cones = []) {\n  const placed = []; // placement order (last placed leaves first)\n  const st = { w: p.w, h: p.h, cars: placed, band, cones };\n  let fails = 0;\n  while (placed.length < p.n && fails < 40) {\n    // Going back one exit in time: conveyor cars move one cell against the belt.\n    if (band && placed.length) for (const c of placed) if (c.band) c.x = (c.x - band.d + p.w) % p.w;\n    const g = buildGrid(st);\n    const reserved = new Set();\n    for (const c of placed) for (const [x, y] of flankCells(c)) reserved.add(y * p.w + x);\n    const needs = placed.map(c => exitPath(st, c, g).cells.map(([x, y]) => y * p.w + x));\n    const cands = [];\n    for (let a = 0; a < 120 && cands.length < 14; a++) {\n      let len = +weighted(r, p.sizes);\n      const diag = r() < p.pDiag;\n      let dir = diag ? pick(r, [1, 3, 5, 7]) : pick(r, [0, 2, 4, 6]);\n      let y = Math.floor(r() * p.h);\n      const bandCount = placed.filter(o => o.band).length;\n      if (band && bandCount < p.bandCars && r() < 0.6) { // aim a car at the conveyor\n        len = r() < 0.6 ? 2 : 3;\n        dir = r() < 0.5 ? 0 : 4;\n        y = band.y + Math.floor(r() * (band.h - len + 1));\n        if (dir === 0) y += len - 1; // back end is the bottom cell when facing up\n      }\n      const c = { i: placed.length, x: Math.floor(r() * p.w), y, dir, len, seats: SEATS_BY_LEN[len], color: 'r', where: 'lot', band: false };\n      const cells = carCells(c);\n      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= p.w || y >= p.h || g[y * p.w + x] !== -1 || reserved.has(y * p.w + x))) continue;\n      const nb = cellsInBand(band, cells);\n      if (nb && (nb !== cells.length || (dir !== 0 && dir !== 4))) continue;\n      c.band = nb > 0;\n      if (flankCells(c).some(([x, y]) => x >= 0 && y >= 0 && x < p.w && y < p.h && g[y * p.w + x] !== -1)) continue;\n      if (!exitPath(st, c, g).ok) continue;\n      const set = new Set(cells.map(([x, y]) => y * p.w + x));\n      let score = 0;\n      for (const nd of needs) if (nd.some(k => set.has(k))) score++;\n      cands.push({ c, score });\n    }\n    if (!cands.length) { fails++; if (band && placed.length) for (const c of placed) if (c.band) c.x = (c.x + band.d) % p.w; continue; }\n    const ws = cands.map(o => Math.pow(1 + o.score, p.blockBias));\n    let x = r() * ws.reduce((s, v) => s + v, 0), chosen = cands[0];\n    for (let k = 0; k < cands.length; k++) { x -= ws[k]; if (x <= 0) { chosen = cands[k]; break; } }\n    placed.push(chosen.c);\n    fails = 0;\n  }\n  const order = placed.slice().reverse();\n  order.forEach((c, i) => { c.i = i; });\n  return order;\n}\n\nfunction colourCars(cars, p, r) {\n  const cols = shuffle(r, COLOR_KEYS.slice()).slice(0, p.k);\n  const bag = [];\n  while (bag.length < cars.length) bag.push(...shuffle(r, cols.slice()));\n  shuffle(r, bag.length > cars.length ? bag.slice(0, cars.length) : bag).forEach((col, i) => { cars[i].color = col; });\n  // make sure every chosen colour appears at least once is not required\n}\n\n/** Write the queue so that tapping cars in index order wins with `spots` spots. */\nfunction makeQueue(cars, spots, p, r) {\n  const parked = []; // {car, left, order}\n  let next = 0, seq = 0, last = null;\n  const q = [];\n  while (next < cars.length || parked.length) {\n    const canPark = next < cars.length && parked.length < spots;\n    if (!parked.length || (canPark && r() < p.pPark)) {\n      const c = cars[next++];\n      parked.push({ car: c, left: c.seats, order: seq++ });\n      continue;\n    }\n    let col;\n    const cols = parked.map(o => o.car.color);\n    if (last && cols.includes(last) && r() < p.stick) col = last;\n    else {\n      const w = {};\n      for (const o of parked) w[o.car.color] = (w[o.car.color] || 0) + o.left;\n      col = weighted(r, w);\n    }\n    q.push(col); last = col;\n    let best = null;\n    for (const o of parked) if (o.car.color === col && (!best || o.order < best.order)) best = o;\n    best.left--;\n    if (!best.left) parked.splice(parked.indexOf(best), 1);\n  }\n  return q.join('');\n}\n\n/** Simulated players. smart = prefers cars whose colour is coming up soon; both may wait for the conveyor. */\nfunction playouts(lv, n, smartness, r) {\n  const base = createState(lv);\n  let wins = 0;\n  for (let k = 0; k < n; k++) {\n    const st = cloneState(base);\n    for (let guard = 0; guard < 400 && st.status === 'play'; guard++) {\n      if (freeSpot(st) < 0) break;\n      const offsets = st.band ? st.w : 1;\n      const smart = r() < smartness;\n      const soon = st.queue.slice(st.qi, st.qi + 4);\n      const parkedCols = new Set(st.spots.filter(Boolean).map(s => st.cars[s.car].color));\n      const want = soon.find(col => !parkedCols.has(col));\n      let pickCar = null, any = [];\n      const start = Math.floor(r() * offsets);\n      for (let o = 0; o < offsets; o++) {\n        if (o) shiftBand(st);\n        const g = buildGrid(st);\n        const ok = st.cars.filter(c => canMove(st, c, g));\n        if (!ok.length) continue;\n        if (o === start || !any.length) any = ok.map(c => ({ c, o }));\n        if (smart && !pickCar) {\n          const good = want ? ok.filter(c => c.color === want) : ok.filter(c => soon.includes(c.color));\n          if (good.length) pickCar = { c: pick(r, good), o };\n        }\n      }\n      if (st.band) shiftBand(st); // back to where we started (offsets steps = full turn)\n      const choice = pickCar || (any.length ? pick(r, any) : null);\n      if (!choice) break;\n      if (st.band) shiftBand(st, choice.o);\n      tap(st, choice.c.i);\n    }\n    if (st.status === 'won') wins++;\n  }\n  return wins / n;\n}\n\n/** Cones: fixed blocks, never on the conveyor. */\nfunction placeCones(p, r, band) {\n  const out = new Set();\n  for (let a = 0; a < 200 && out.size < p.cones; a++) {\n    const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h);\n    if (band && y >= band.y && y < band.y + band.h) continue;\n    out.add(y * p.w + x);\n  }\n  return [...out];\n}\n\n/** Path-only check of a removal order (spots unlimited, no queue), waiting for the conveyor if needed. */\nfunction pathsOk(p, band, cones, cars, garages, order) {\n  const lv = { w: p.w, h: p.h, s: 99, b: band ? [band.y, band.h, band.d] : null, c: encodeCars(cars), q: 'x', g: garages, k: cones.map(k => `${k % p.w},${Math.floor(k / p.w)}`).join(';') };\n  const st = createState(lv);\n  for (const i of order) {\n    let done = false;\n    for (let k = 0; k < (st.band ? st.w : 1) && !done; k++) {\n      if (k) shiftBand(st);\n      st.status = 'play';\n      done = tap(st, i).some(e => e.t === 'exit');\n    }\n    if (!done) return false;\n  }\n  return true;\n}\n\n/** Garages on the lot edge, each with a short stack of cars slotted into the removal order. */\nfunction addGarages(p, r, cars, band, cones) {\n  const blocked = new Set(cones);\n  for (const c of cars) { for (const [x, y] of carCells(c)) blocked.add(y * p.w + x); for (const [x, y] of flankCells(c)) blocked.add(y * p.w + x); }\n  const inBandRow = y => band && y >= band.y && y < band.y + band.h;\n  const garages = [];\n  let all = cars.slice();\n  for (let gi = 0; gi < p.garages; gi++) {\n    let placed = false;\n    for (let a = 0; a < 60 && !placed; a++) {\n      const side = Math.floor(r() * 4); // 0 top edge facing down, 1 right facing left, 2 bottom facing up, 3 left facing right\n      const dir = [4, 6, 0, 2][side];\n      const gx = side === 1 ? p.w - 1 : side === 3 ? 0 : Math.floor(r() * p.w);\n      const gy = side === 0 ? 0 : side === 2 ? p.h - 1 : Math.floor(r() * p.h);\n      const lens = Array.from({ length: p.gCars || 2 }, () => (r() < 0.6 ? 2 : 3));\n      const maxLen = Math.max(...lens);\n      const probe = carCells({ x: gx, y: gy, dir, len: maxLen + 1 });\n      if (probe.some(([x, y]) => x < 0 || y < 0 || x >= p.w || y >= p.h || blocked.has(y * p.w + x) || inBandRow(y))) continue;\n      const [dx, dy] = [[0, 1], [-1, 0], [0, -1], [1, 0]][side];\n      const gcars = lens.map(len => ({ i: -1, x: gx + dx, y: gy + dy, dir, len, seats: SEATS_BY_LEN[len], color: 'r', where: 'lot', band: false, garage: gi }));\n      // try a few places in the removal order for this garage's cars\n      for (let b = 0; b < 8 && !placed; b++) {\n        const n = all.length;\n        const pos = gcars.map(() => Math.floor(r() * (n + 1))).sort((m, k) => m - k);\n        const order = all.slice();\n        pos.slice().reverse().forEach((ps, k) => order.splice(ps, 0, gcars[gcars.length - 1 - k]));\n        order.forEach((c, i) => { c.i = i; });\n        const gs = garages.concat([[gx, gy, dir]]);\n        if (pathsOk(p, band, cones, order, gs, order.map(c => c.i))) {\n          all = order; garages.push([gx, gy, dir]); placed = true;\n          for (const [x, y] of probe) blocked.add(y * p.w + x);\n        }\n      }\n    }\n    if (!placed) return null;\n  }\n  all.forEach((c, i) => { c.i = i; });\n  return { cars: all, garages };\n}\n\n/** Chain some cars to a colour that, in the reference order, leaves the lot before them. */\nfunction addLocks(p, r, cars) {\n  const cands = cars.filter((c, i) => i >= 2 && c.garage === undefined);\n  shuffle(r, cands);\n  let made = 0;\n  for (const c of cands) {\n    if (made >= p.locks) break;\n    const keys = [...new Set(cars.slice(0, c.i).map(o => o.color))].filter(k => k !== c.color);\n    if (!keys.length) continue;\n    c.lock = pick(r, keys);\n    made++;\n  }\n}\n\n/** Mystery cars: colour hidden until a neighbour drives off. Prefer cars with neighbours. */\nfunction addMystery(p, r, cars, proto) {\n  const lot = cars.filter(c => c.garage === undefined && !c.lock);\n  shuffle(r, lot);\n  // a car that can already drive out would show its colour straight away, so only blocked cars qualify\n  const st = createState({ ...proto, c: encodeCars(cars), q: '' });\n  const g = buildGrid(st);\n  const blocked = new Set(cars.filter((c, k) => !exitPath(st, st.cars[k], g).ok));\n  lot.filter(c => blocked.has(c)).slice(0, p.mystery).forEach(c => { c.hidden = true; });\n}\n\n/** Try several seeded candidates; keep the one whose simulated win rate is nearest the target. */\nfunction searchLevel(p, seedOf, rrSeedOf, tries, nSmart, nRand, check) {\n  let best = null;\n  for (let t = 0; t < tries; t++) {\n    const r = rngFrom(seedOf(t));\n    const band = bandFor(p, r);\n    const cones = p.cones ? placeCones(p, r, band) : [];\n    let cars = placeCars(p, r, band, cones);\n    if (cars.length < (p.minCars ?? Math.max(3, p.n - 3))) continue;\n    if (band && cars.filter(c => c.band).length < p.bandCars) continue;\n    if (p.minDiag && cars.filter(c => c.dir % 2).length < p.minDiag) continue;\n    let garages = [];\n    if (p.garages) {\n      const res = addGarages(p, r, cars, band, cones);\n      if (!res) continue;\n      ({ cars, garages } = res);\n    }\n    colourCars(cars, p, r);\n    if (p.locks) addLocks(p, r, cars);\n    if (p.mystery) addMystery(p, r, cars, { w: p.w, h: p.h, s: p.spots || 4, b: band ? [band.y, band.h, band.d] : null, k: cones.length ? cones.map(k => `${k % p.w},${Math.floor(k / p.w)}`).join(';') : undefined, g: garages.length ? garages : undefined });\n    const spots = p.spots || 4;\n    const lv = { w: p.w, h: p.h, s: spots, b: band ? [band.y, band.h, band.d] : null, c: encodeCars(cars), q: '' };\n    if (cones.length) lv.k = cones.map(k => `${k % p.w},${Math.floor(k / p.w)}`).join(';');\n    if (garages.length) lv.g = garages;\n    if (p.mq) lv.mq = 1;\n    lv.q = makeQueue(cars, spots, p, r);\n    if (validateLevel(lv).length) continue;\n    const fancy = cones.length || garages.length || p.locks || p.mystery;\n    if (!(fancy ? playOrderWait : playOrder)(lv, cars.map(c => c.i))) continue;\n    const blockers = countBlocked(lv);\n    if (!check(cars, blockers)) continue;\n    const rr = rngFrom(rrSeedOf(t));\n    const rand = playouts(lv, nRand, 0, rr);\n    const win = 0.6 * playouts(lv, nSmart, 0.85, rr) + 0.4 * rand;\n    const score = Math.abs(win - p.target) + 2 * Math.max(0, rand - p.randCap) - 0.002 * cars.length;\n    if (!best || score < best.score) best = { lv, score, win, rand, blockers };\n  }\n  return best;\n}\n\n/** A main level. Same seeds as the shipped levels. */\nfunction generate(L, seedBase = 1000) {\n  let p = TUTORIAL[L] || paramsFor(L);\n  const check = (cars, blockers) => !(L === 3 && !cars.some(c => c.len === 4)) && !(L === 1 && blockers);\n  let b = searchLevel(p, t => seedBase * 7919 + L * 131 + t, t => L * 17 + t, L <= 2 ? 30 : 60, 140, 120, check);\n  for (let k = 1; !b && k <= 3; k++) { // relax crowded obstacle levels until one fits\n    p = { ...p, n: p.n - 2, cones: Math.max(0, (p.cones || 0) - 1), gCars: Math.max(2, (p.gCars || 2) - 1) };\n    b = searchLevel(p, t => seedBase * 7919 + L * 131 + 997 * k + t, t => L * 17 + 31 * k + t, 40, 140, 120, check);\n  }\n  return b;\n}\n\n/** Endless level k: starts near level 30 difficulty, reaches the expert levels by k = 50, then varies. */\nfunction endlessParams(k) {\n  let vL = k <= 50 ? Math.min(79, 30 + Math.round(k * 0.62)) : 61 + ((k * 7) % 19);\n  while (vL % 10 === 0 || vL % 10 === 1) vL++;\n  const p = { ...paramsFor(vL) };\n  if (k % 10 === 0) { p.target = Math.max(0.04, p.target - 0.12); p.n += 2; p.pPark += 0.08; p.stick -= 0.08; }\n  if (k % 10 === 1 && k > 1) { p.target += 0.12; p.n -= 2; }\n  p.band = k % 3 === 0;\n  p.bandCars = 4;\n  if (k >= 25) { // obstacles join endless mode\n    const r = rngFrom(k * 9173);\n    if (r() < 0.4) p.mystery = 2 + Math.floor(r() * 4);\n    if (r() < 0.3) { p.garages = 1; p.gCars = 2 + Math.floor(r() * 2); }\n    if (r() < 0.35) p.cones = 2 + Math.floor(r() * 4);\n    if (r() < 0.3) p.locks = 1 + Math.floor(r() * 3);\n    if (r() < 0.25) p.mq = true;\n  }\n  return p;\n}\n\n/** The same k always gives the same level. */\nfunction generateEndless(k) {\n  const p = endlessParams(k);\n  let b = searchLevel(p, t => 900001 + k * 7919 + t, t => 40000 + k * 17 + t, 12, 50, 40, () => true);\n  if (!b) b = searchLevel(p, t => 950001 + k * 7919 + t, t => 60000 + k * 17 + t, 40, 30, 20, () => true);\n  // crowded obstacle mixes: ease off a step at a time until a level fits (never leaves the player on an error)\n  for (let j = 1; !b && j <= 6; j++) {\n    const q = { ...p, n: p.n - 2 * j, cones: Math.max(0, (p.cones || 0) - j), gCars: Math.max(2, (p.gCars || 2) - 1),\n      locks: Math.max(0, (p.locks || 0) - (j > 2 ? 1 : 0)), minCars: undefined, bandCars: j > 3 ? 3 : p.bandCars, garages: j > 4 ? 0 : p.garages };\n    b = searchLevel(q, t => 970001 + k * 7919 + j * 389 + t, t => 80000 + k * 17 + j * 53 + t, 40, 30, 20, () => true);\n  }\n  return b ? b.lv : null;\n}\n\n/** Lot sizes for custom levels: columns × rows. */\nconst CUSTOM_SIZES = { s: [6, 8], m: [7, 10], l: [8, 11], xl: [9, 12] };\n\n/**\n * Settings from the custom level screen → generator parameters.\n * o: {size, cars, colours, sizes:[4|6|10], diag:0-2, conveyor, spots, mix:0-2, difficulty:0-3, seed}\n */\nfunction customParams(o) {\n  const [w, h] = CUSTOM_SIZES[o.size] || CUSTOM_SIZES.m;\n  const sizes = {};\n  if (o.sizes.includes(4)) sizes[2] = 5;\n  if (o.sizes.includes(6)) sizes[3] = 4;\n  if (o.sizes.includes(10)) sizes[4] = 2;\n  if (!Object.keys(sizes).length) sizes[2] = 1;\n  const mix = [{ pPark: 0.3, stick: 0.75 }, { pPark: 0.45, stick: 0.5 }, { pPark: 0.6, stick: 0.25 }][o.mix] || { pPark: 0.45, stick: 0.5 };\n  const diff = [\n    { target: 0.75, randCap: 1, blockBias: 1 },\n    { target: 0.45, randCap: 0.4, blockBias: 2 },\n    { target: 0.22, randCap: 0.2, blockBias: 2.5 },\n    { target: 0.08, randCap: 0.1, blockBias: 3 },\n  ][o.difficulty] || { target: 0.45, randCap: 0.4, blockBias: 2 };\n  return {\n    w, h, n: o.cars, k: o.colours, sizes, pDiag: [0, 0.22, 0.45][o.diag] || 0,\n    band: !!o.conveyor, bandCars: 3, spots: o.spots, minCars: Math.max(3, Math.floor(o.cars * 0.75)),\n    minDiag: [0, 2, 4][o.diag] || 0,\n    mystery: [0, 3, 6][o.mystery || 0], cones: o.cones || 0, locks: o.locks || 0,\n    garages: o.garages || 0, gCars: 3, mq: !!o.mq,\n    ...mix, ...diff,\n  };\n}\n\n/** One custom level. Same settings and seed give the same level. Fewer cars are tried if they don't fit. */\nfunction generateCustom(o) {\n  let p = customParams(o);\n  for (let attempt = 0; attempt < 10; attempt++) {\n    const b = searchLevel(p, t => 2000003 + o.seed * 7919 + attempt * 131 + t, t => 3000017 + o.seed * 17 + attempt * 7 + t, 16, 50, 40, () => true);\n    if (b) return { lv: b.lv, cars: b.lv.c.split(';').length };\n    // first fewer cars; if it still won't fit, fewer obstacles too (every level shown is still checked winnable)\n    p = { ...p, n: Math.max(3, Math.round(p.n * 0.8)), minCars: Math.max(3, Math.round(p.minCars * 0.8)), minDiag: Math.max(0, (p.minDiag || 0) - 1), cones: Math.max(0, (p.cones || 0) - 1) };\n    if (attempt >= 3) p = { ...p, n: Math.max(p.n, 6), minCars: 3, garages: Math.max(0, (p.garages || 0) - 1), locks: Math.max(0, (p.locks || 0) - 1), bandCars: 2 };\n    if (attempt >= 5) p = { ...p, cones: Math.min(p.cones || 0, 2), mystery: Math.min(p.mystery || 0, 2), minDiag: 0 };\n    if (attempt >= 7) p = { ...p, garages: 0, locks: 0, cones: 0, band: attempt >= 8 ? false : p.band };\n  }\n  return null;\n}\n\nfunction countBlocked(lv) {\n  const st = createState(lv);\n  const g = buildGrid(st);\n  return st.cars.filter(c => !exitPath(st, c, g).ok).length;\n}\n\nonmessage = e => { const d = e.data; postMessage({ id: d.id, res: d.kind === 'custom' ? generateCustom(d.o) : generateEndless(d.k) }); };\n";
 // ---- engine.js ----
 // CarSorter rules engine. Pure logic, no drawing. Shared by the game and the Node tools.
 
@@ -145,18 +158,33 @@ const QUEUE_SORT_SIZE = 12;
  * @typedef {{w:number,h:number,s:number,b?:number[]|null,c:string,q:string}} LevelData
  */
 
-/** Parse the compact car string "x,y,dir,len,color;..." */
+/**
+ * Parse the compact car string "x,y,dir,len,color[,flags];..."
+ * flags: 'h' mystery car (colour hidden), 'L<colour>' locked until a car of that colour leaves, 'G<n>' waits in garage n.
+ */
 function parseCars(str) {
   if (!str) return [];
   return str.split(';').map((t, i) => {
-    const [x, y, dir, len, color] = t.split(',');
+    const [x, y, dir, len, color, flags = ''] = t.split(',');
     const L = +len;
-    return { i, x: +x, y: +y, dir: +dir, len: L, seats: SEATS_BY_LEN[L], color, where: 'lot', band: false };
+    const lock = (flags.match(/L([a-z])/) || [])[1] || null;
+    const gm = flags.match(/G(\d+)/);
+    const garage = gm ? +gm[1] : -1;
+    return { i, x: +x, y: +y, dir: +dir, len: L, seats: SEATS_BY_LEN[L], color, where: garage >= 0 ? 'garage' : 'lot', band: false, hidden: flags.includes('h'), lock, garage };
   });
 }
 
 function encodeCars(cars) {
-  return cars.map(c => [c.x, c.y, c.dir, c.len, c.color].join(',')).join(';');
+  return cars.map(c => {
+    const f = (c.hidden ? 'h' : '') + (c.lock ? 'L' + c.lock : '') + (c.garage >= 0 ? 'G' + c.garage : '');
+    return [c.x, c.y, c.dir, c.len, c.color].join(',') + (f ? ',' + f : '');
+  }).join(';');
+}
+
+/** Cones: "x,y;x,y" → cell indices. */
+function parseCones(str, w) {
+  if (!str) return [];
+  return str.split(';').map(t => { const [x, y] = t.split(','); return +y * w + +x; });
 }
 
 /** @param {LevelData} lv @returns {State} */
@@ -164,13 +192,52 @@ function createState(lv) {
   const band = lv.b ? { y: lv.b[0], h: lv.b[1], d: lv.b[2] } : null;
   const cars = parseCars(lv.c);
   if (band) for (const c of cars) c.band = inBand(band, c);
-  return {
+  const st = {
     w: lv.w, h: lv.h, band, cars,
     queue: lv.q.split(''), qi: 0,
     spots: Array(lv.s).fill(null),
     exits: 0, parkSeq: 0, status: 'play',
+    cones: parseCones(lv.k, lv.w),
+    garages: (lv.g || []).map(([x, y, dir], gi) => ({ x, y, dir, queue: cars.filter(c => c.garage === gi).map(c => c.i) })),
+    keys: [], // colours that have left the lot (unlock chained cars)
+    mq: !!lv.mq, // mystery passengers
   };
+  spawnGarages(st);
+  revealFree(st);
+  return st;
 }
+
+/** Garages release their next car as soon as the cells in front are free. */
+function spawnGarages(st) {
+  const ev = [];
+  if (!st.garages || !st.garages.length) return ev;
+  const g = buildGrid(st);
+  for (let gi = 0; gi < st.garages.length; gi++) {
+    const G = st.garages[gi];
+    if (!G.queue.length) continue;
+    const c = st.cars[G.queue[0]];
+    const [dx, dy] = DIRS[G.dir];
+    const probe = { x: G.x + dx, y: G.y + dy, dir: G.dir, len: c.len };
+    if (carCells(probe).some(([x, y]) => cellAt(st, g, x, y) !== -1)) continue;
+    G.queue.shift();
+    c.x = probe.x; c.y = probe.y; c.dir = G.dir; c.where = 'lot';
+    for (const [x, y] of carCells(c)) g[y * st.w + x] = c.i;
+    ev.push({ t: 'spawn', car: c.i, garage: gi, x: c.x, y: c.y, dir: c.dir });
+  }
+  return ev;
+}
+
+/** Mystery cars stay grey while blocked; once their way out is clear they show their colour (for good). */
+function revealFree(st) {
+  const hid = st.cars.filter(o => o.hidden && o.where === 'lot');
+  if (!hid.length) return [];
+  const g = buildGrid(st);
+  const shown = hid.filter(o => exitPath(st, o, g).ok);
+  for (const o of shown) o.hidden = false;
+  return shown.length ? [{ t: 'reveal', cars: shown.map(o => o.i) }] : [];
+}
+
+function isLocked(st, c) { return !!c.lock && !st.keys.includes(c.lock); }
 
 function inBand(band, c) {
   if (!band) return false;
@@ -186,12 +253,17 @@ function carCells(c) {
   return out;
 }
 
-/** Occupancy grid of cars in the lot: car index or -1. */
+const WALL = -3;
+/** Occupancy grid: car index, WALL for cones and garages, or -1 for free. */
 function buildGrid(st) {
   const g = new Int16Array(st.w * st.h).fill(-1);
+  if (st.cones) for (const k of st.cones) g[k] = WALL;
+  if (st.garages) for (const G of st.garages) g[G.y * st.w + G.x] = WALL;
   for (const c of st.cars) if (c.where === 'lot') for (const [x, y] of carCells(c)) g[y * st.w + x] = c.i;
   return g;
 }
+
+const taken = v => v >= 0 || v === WALL;
 
 function cellAt(st, g, x, y) {
   if (x < 0 || y < 0 || x >= st.w || y >= st.h) return -2;
@@ -210,8 +282,8 @@ function exitPath(st, c, g = buildGrid(st)) {
   for (;;) {
     const nx = x + dx, ny = y + dy;
     if (nx < 0 || ny < 0 || nx >= st.w || ny >= st.h) return { ok: true, cells };
-    if (g[ny * st.w + nx] >= 0) return { ok: false, cells };
-    if (dx && dy && cellAt(st, g, x + dx, y) >= 0 && cellAt(st, g, x, y + dy) >= 0) return { ok: false, cells };
+    if (g[ny * st.w + nx] !== -1) return { ok: false, cells };
+    if (dx && dy && taken(cellAt(st, g, x + dx, y)) && taken(cellAt(st, g, x, y + dy))) return { ok: false, cells };
     cells.push([nx, ny]);
     x = nx; y = ny;
   }
@@ -244,9 +316,12 @@ function shiftBand(st, steps = 1) {
   return moved;
 }
 
+/** Can this car drive out right now (in the lot, not chained, path clear)? */
+function canMove(st, c, g) { return c.where === 'lot' && !isLocked(st, c) && exitPath(st, c, g).ok; }
+
 function hasMoveNow(st) {
   const g = buildGrid(st);
-  for (const c of st.cars) if (c.where === 'lot' && exitPath(st, c, g).ok) return true;
+  for (const c of st.cars) if (canMove(st, c, g)) return true;
   return false;
 }
 
@@ -267,6 +342,7 @@ function tap(st, i) {
   if (st.status !== 'play') return [];
   const c = st.cars[i];
   if (!c || c.where !== 'lot') return [];
+  if (isLocked(st, c)) return [{ t: 'locked', car: i }];
   const p = exitPath(st, c);
   if (!p.ok) return [{ t: 'bump', car: i, dist: p.cells.length }];
   const si = freeSpot(st);
@@ -286,10 +362,21 @@ function lift(st, i) {
 
 function driveOut(st, c, si, cells, via) {
   /** @type {any[]} */
-  const ev = [{ t: 'exit', car: c.i, spot: si, cells, via, from: { x: c.x, y: c.y } }];
+  const ev = [];
+  // a mystery car lifted out shows its colour on the way
+  if (c.hidden) { c.hidden = false; ev.push({ t: 'reveal', cars: [c.i] }); }
+  ev.push({ t: 'exit', car: c.i, spot: si, cells, via, from: { x: c.x, y: c.y } });
   c.where = 'spot';
+  c.lock = null;
   st.spots[si] = { car: c.i, filled: 0, order: st.parkSeq++ };
   st.exits++;
+  if (!st.keys.includes(c.color)) {
+    st.keys.push(c.color);
+    const freed = st.cars.filter(o => o.where !== 'spot' && o.where !== 'gone' && o.lock === c.color);
+    if (freed.length) ev.push({ t: 'unlock', cars: freed.map(o => o.i), color: c.color });
+  }
+  ev.push(...spawnGarages(st));
+  ev.push(...revealFree(st));
   ev.push(...board(st));
   ev.push(...endCheck(st));
   return ev;
@@ -366,12 +453,15 @@ function cloneState(st) {
     cars: st.cars.map(c => ({ ...c })),
     queue: st.queue.slice(),
     spots: st.spots.map(s => (s ? { ...s } : null)),
+    cones: (st.cones || []).slice(),
+    garages: (st.garages || []).map(G => ({ ...G, queue: G.queue.slice() })),
+    keys: (st.keys || []).slice(),
   };
 }
 
 /** Level sanity: passengers per colour equal seats per colour, cars inside lot, no overlaps. */
 function validateLevel(lv) {
-  const st = createState(lv);
+  const st = createState({ ...lv });
   const errs = [];
   const seats = {}, pass = {};
   for (const c of st.cars) seats[c.color] = (seats[c.color] || 0) + c.seats;
@@ -379,22 +469,52 @@ function validateLevel(lv) {
   for (const k of new Set([...Object.keys(seats), ...Object.keys(pass)]))
     if ((seats[k] || 0) !== (pass[k] || 0)) errs.push(`colour ${k}: ${seats[k] || 0} seats vs ${pass[k] || 0} passengers`);
   const g = new Int16Array(st.w * st.h).fill(-1);
-  for (const c of st.cars) for (const [x, y] of carCells(c)) {
-    if (x < 0 || y < 0 || x >= st.w || y >= st.h) { errs.push(`car ${c.i} outside lot`); continue; }
-    if (g[y * st.w + x] >= 0) errs.push(`car ${c.i} overlaps car ${g[y * st.w + x]}`);
-    g[y * st.w + x] = c.i;
+  for (const k of st.cones) { if (k < 0 || k >= st.w * st.h) errs.push('cone outside lot'); else g[k] = WALL; }
+  for (const G of st.garages) {
+    if (G.x < 0 || G.y < 0 || G.x >= st.w || G.y >= st.h) errs.push('garage outside lot');
+    else if (g[G.y * st.w + G.x] !== -1) errs.push('garage on something'); else g[G.y * st.w + G.x] = WALL;
   }
-  for (const c of st.cars) for (const [x, y] of flankCells(c)) {
+  for (const c of st.cars) {
+    if (c.where !== 'lot') continue;
+    for (const [x, y] of carCells(c)) {
+      if (x < 0 || y < 0 || x >= st.w || y >= st.h) { errs.push(`car ${c.i} outside lot`); continue; }
+      if (g[y * st.w + x] !== -1) errs.push(`car ${c.i} overlaps ${g[y * st.w + x]}`);
+      g[y * st.w + x] = c.i;
+    }
+  }
+  for (const c of st.cars) if (c.where === 'lot') for (const [x, y] of flankCells(c)) {
     const o = cellAt(st, g, x, y);
     if (o >= 0) errs.push(`car ${o} sits beside diagonal car ${c.i}`);
   }
   if (st.band) for (const c of st.cars) {
+    if (c.where !== 'lot') continue;
     const cells = carCells(c);
     const inside = cells.filter(([, y]) => y >= st.band.y && y < st.band.y + st.band.h).length;
     if (inside && inside !== cells.length) errs.push(`car ${c.i} is partly on the conveyor`);
     if (inside && c.dir !== 0 && c.dir !== 4) errs.push(`conveyor car ${c.i} must face up or down`);
   }
+  if (st.band) {
+    const inBandCell = k => { const y = Math.floor(k / st.w); return y >= st.band.y && y < st.band.y + st.band.h; };
+    if (st.cones.some(inBandCell)) errs.push('cone on the conveyor');
+    if (st.garages.some(G => inBandCell(G.y * st.w + G.x))) errs.push('garage on the conveyor');
+  }
   return errs;
+}
+
+/** Play a fixed order, waiting for the conveyor (up to one full turn) before each tap when needed; true if it wins. */
+function playOrderWait(lv, order) {
+  const st = createState(lv);
+  for (const i of order) {
+    let done = false;
+    for (let k = 0; k < (st.band ? st.w : 1) && !done; k++) {
+      if (k) shiftBand(st);
+      const ev = tap(st, i);
+      done = ev.some(e => e.t === 'exit');
+    }
+    if (!done) return false;
+    if (st.status !== 'play') break;
+  }
+  return st.status === 'won';
 }
 
 /** Play a fixed order of car taps, letting the conveyor move one cell between taps; true if it wins. */
@@ -460,7 +580,26 @@ function paramsFor(L) {
   if (afterHard) { p.target += 0.15; p.n -= 2; }
   if (L === 20) { p.n = 14; p.k = 5; p.pDiag = 0; p.target = 0.45; }
   if (L === 11) { p.target = 0.4; }
+  if (L > 80) Object.assign(p, mechanicsFor(L));
   return p;
+}
+
+/** Levels 81–180: a new obstacle every 20 levels, earlier ones mixing back in. */
+function mechanicsFor(L) {
+  const r = rngFrom(L * 7741);
+  const stage = Math.min(4, Math.floor((L - 81) / 20)); // 0 mystery cars, 1 garages, 2 cones, 3 locked cars, 4 mystery passengers
+  const within = (L - 81) % 20;
+  const m = { n: 18 + Math.round(within / 5), target: L % 10 === 0 ? 0.06 : L % 10 === 1 ? 0.3 : 0.16, randCap: 0.15 };
+  const old = () => r() < 0.45; // sometimes bring back an earlier obstacle
+  if (stage === 0 || (stage > 0 && old())) m.mystery = 3 + Math.floor(r() * 4);
+  if (stage === 1 || (stage > 1 && old())) { m.garages = within > 12 && stage === 1 ? 2 : 1; m.gCars = 2 + Math.floor(r() * 2); }
+  if (stage === 2 || (stage > 2 && old())) m.cones = 3 + Math.floor(r() * 4);
+  if (stage === 3 || (stage > 3 && old())) m.locks = 2 + Math.floor(r() * 3);
+  if (stage === 4) m.mq = true;
+  if (m.garages) m.n -= m.garages * m.gCars; // garage cars count towards the total
+  if (m.locks || m.cones) m.n -= 1;
+  if (within < 2) { m.target += 0.12; m.n -= 3; } // gentle first levels of each new obstacle
+  return m;
 }
 
 const TUTORIAL = {
@@ -480,9 +619,9 @@ function cellsInBand(band, cells) {
 }
 
 /** Place cars backwards. Returns cars in removal order (index 0 leaves first). */
-function placeCars(p, r, band) {
+function placeCars(p, r, band, cones = []) {
   const placed = []; // placement order (last placed leaves first)
-  const st = { w: p.w, h: p.h, cars: placed, band };
+  const st = { w: p.w, h: p.h, cars: placed, band, cones };
   let fails = 0;
   while (placed.length < p.n && fails < 40) {
     // Going back one exit in time: conveyor cars move one cell against the belt.
@@ -506,11 +645,11 @@ function placeCars(p, r, band) {
       }
       const c = { i: placed.length, x: Math.floor(r() * p.w), y, dir, len, seats: SEATS_BY_LEN[len], color: 'r', where: 'lot', band: false };
       const cells = carCells(c);
-      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= p.w || y >= p.h || g[y * p.w + x] >= 0 || reserved.has(y * p.w + x))) continue;
+      if (cells.some(([x, y]) => x < 0 || y < 0 || x >= p.w || y >= p.h || g[y * p.w + x] !== -1 || reserved.has(y * p.w + x))) continue;
       const nb = cellsInBand(band, cells);
       if (nb && (nb !== cells.length || (dir !== 0 && dir !== 4))) continue;
       c.band = nb > 0;
-      if (flankCells(c).some(([x, y]) => x >= 0 && y >= 0 && x < p.w && y < p.h && g[y * p.w + x] >= 0)) continue;
+      if (flankCells(c).some(([x, y]) => x >= 0 && y >= 0 && x < p.w && y < p.h && g[y * p.w + x] !== -1)) continue;
       if (!exitPath(st, c, g).ok) continue;
       const set = new Set(cells.map(([x, y]) => y * p.w + x));
       let score = 0;
@@ -584,7 +723,7 @@ function playouts(lv, n, smartness, r) {
       for (let o = 0; o < offsets; o++) {
         if (o) shiftBand(st);
         const g = buildGrid(st);
-        const ok = st.cars.filter(c => c.where === 'lot' && exitPath(st, c, g).ok);
+        const ok = st.cars.filter(c => canMove(st, c, g));
         if (!ok.length) continue;
         if (o === start || !any.length) any = ok.map(c => ({ c, o }));
         if (smart && !pickCar) {
@@ -603,20 +742,127 @@ function playouts(lv, n, smartness, r) {
   return wins / n;
 }
 
+/** Cones: fixed blocks, never on the conveyor. */
+function placeCones(p, r, band) {
+  const out = new Set();
+  for (let a = 0; a < 200 && out.size < p.cones; a++) {
+    const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h);
+    if (band && y >= band.y && y < band.y + band.h) continue;
+    out.add(y * p.w + x);
+  }
+  return [...out];
+}
+
+/** Path-only check of a removal order (spots unlimited, no queue), waiting for the conveyor if needed. */
+function pathsOk(p, band, cones, cars, garages, order) {
+  const lv = { w: p.w, h: p.h, s: 99, b: band ? [band.y, band.h, band.d] : null, c: encodeCars(cars), q: 'x', g: garages, k: cones.map(k => `${k % p.w},${Math.floor(k / p.w)}`).join(';') };
+  const st = createState(lv);
+  for (const i of order) {
+    let done = false;
+    for (let k = 0; k < (st.band ? st.w : 1) && !done; k++) {
+      if (k) shiftBand(st);
+      st.status = 'play';
+      done = tap(st, i).some(e => e.t === 'exit');
+    }
+    if (!done) return false;
+  }
+  return true;
+}
+
+/** Garages on the lot edge, each with a short stack of cars slotted into the removal order. */
+function addGarages(p, r, cars, band, cones) {
+  const blocked = new Set(cones);
+  for (const c of cars) { for (const [x, y] of carCells(c)) blocked.add(y * p.w + x); for (const [x, y] of flankCells(c)) blocked.add(y * p.w + x); }
+  const inBandRow = y => band && y >= band.y && y < band.y + band.h;
+  const garages = [];
+  let all = cars.slice();
+  for (let gi = 0; gi < p.garages; gi++) {
+    let placed = false;
+    for (let a = 0; a < 60 && !placed; a++) {
+      const side = Math.floor(r() * 4); // 0 top edge facing down, 1 right facing left, 2 bottom facing up, 3 left facing right
+      const dir = [4, 6, 0, 2][side];
+      const gx = side === 1 ? p.w - 1 : side === 3 ? 0 : Math.floor(r() * p.w);
+      const gy = side === 0 ? 0 : side === 2 ? p.h - 1 : Math.floor(r() * p.h);
+      const lens = Array.from({ length: p.gCars || 2 }, () => (r() < 0.6 ? 2 : 3));
+      const maxLen = Math.max(...lens);
+      const probe = carCells({ x: gx, y: gy, dir, len: maxLen + 1 });
+      if (probe.some(([x, y]) => x < 0 || y < 0 || x >= p.w || y >= p.h || blocked.has(y * p.w + x) || inBandRow(y))) continue;
+      const [dx, dy] = [[0, 1], [-1, 0], [0, -1], [1, 0]][side];
+      const gcars = lens.map(len => ({ i: -1, x: gx + dx, y: gy + dy, dir, len, seats: SEATS_BY_LEN[len], color: 'r', where: 'lot', band: false, garage: gi }));
+      // try a few places in the removal order for this garage's cars
+      for (let b = 0; b < 8 && !placed; b++) {
+        const n = all.length;
+        const pos = gcars.map(() => Math.floor(r() * (n + 1))).sort((m, k) => m - k);
+        const order = all.slice();
+        pos.slice().reverse().forEach((ps, k) => order.splice(ps, 0, gcars[gcars.length - 1 - k]));
+        order.forEach((c, i) => { c.i = i; });
+        const gs = garages.concat([[gx, gy, dir]]);
+        if (pathsOk(p, band, cones, order, gs, order.map(c => c.i))) {
+          all = order; garages.push([gx, gy, dir]); placed = true;
+          for (const [x, y] of probe) blocked.add(y * p.w + x);
+        }
+      }
+    }
+    if (!placed) return null;
+  }
+  all.forEach((c, i) => { c.i = i; });
+  return { cars: all, garages };
+}
+
+/** Chain some cars to a colour that, in the reference order, leaves the lot before them. */
+function addLocks(p, r, cars) {
+  const cands = cars.filter((c, i) => i >= 2 && c.garage === undefined);
+  shuffle(r, cands);
+  let made = 0;
+  for (const c of cands) {
+    if (made >= p.locks) break;
+    const keys = [...new Set(cars.slice(0, c.i).map(o => o.color))].filter(k => k !== c.color);
+    if (!keys.length) continue;
+    c.lock = pick(r, keys);
+    made++;
+  }
+}
+
+/** Mystery cars: colour hidden until a neighbour drives off. Prefer cars with neighbours. */
+function addMystery(p, r, cars, proto) {
+  const lot = cars.filter(c => c.garage === undefined && !c.lock);
+  shuffle(r, lot);
+  // a car that can already drive out would show its colour straight away, so only blocked cars qualify
+  const st = createState({ ...proto, c: encodeCars(cars), q: '' });
+  const g = buildGrid(st);
+  const blocked = new Set(cars.filter((c, k) => !exitPath(st, st.cars[k], g).ok));
+  lot.filter(c => blocked.has(c)).slice(0, p.mystery).forEach(c => { c.hidden = true; });
+}
+
 /** Try several seeded candidates; keep the one whose simulated win rate is nearest the target. */
 function searchLevel(p, seedOf, rrSeedOf, tries, nSmart, nRand, check) {
   let best = null;
   for (let t = 0; t < tries; t++) {
     const r = rngFrom(seedOf(t));
     const band = bandFor(p, r);
-    const cars = placeCars(p, r, band);
-    if (cars.length < Math.max(3, p.n - 3)) continue;
+    const cones = p.cones ? placeCones(p, r, band) : [];
+    let cars = placeCars(p, r, band, cones);
+    if (cars.length < (p.minCars ?? Math.max(3, p.n - 3))) continue;
     if (band && cars.filter(c => c.band).length < p.bandCars) continue;
+    if (p.minDiag && cars.filter(c => c.dir % 2).length < p.minDiag) continue;
+    let garages = [];
+    if (p.garages) {
+      const res = addGarages(p, r, cars, band, cones);
+      if (!res) continue;
+      ({ cars, garages } = res);
+    }
     colourCars(cars, p, r);
-    const lv = { w: p.w, h: p.h, s: 4, b: band ? [band.y, band.h, band.d] : null, c: encodeCars(cars), q: '' };
-    lv.q = makeQueue(createState({ ...lv, q: '' }).cars, 4, p, r);
+    if (p.locks) addLocks(p, r, cars);
+    if (p.mystery) addMystery(p, r, cars, { w: p.w, h: p.h, s: p.spots || 4, b: band ? [band.y, band.h, band.d] : null, k: cones.length ? cones.map(k => `${k % p.w},${Math.floor(k / p.w)}`).join(';') : undefined, g: garages.length ? garages : undefined });
+    const spots = p.spots || 4;
+    const lv = { w: p.w, h: p.h, s: spots, b: band ? [band.y, band.h, band.d] : null, c: encodeCars(cars), q: '' };
+    if (cones.length) lv.k = cones.map(k => `${k % p.w},${Math.floor(k / p.w)}`).join(';');
+    if (garages.length) lv.g = garages;
+    if (p.mq) lv.mq = 1;
+    lv.q = makeQueue(cars, spots, p, r);
     if (validateLevel(lv).length) continue;
-    if (!playOrder(lv, cars.map(c => c.i))) continue;
+    const fancy = cones.length || garages.length || p.locks || p.mystery;
+    if (!(fancy ? playOrderWait : playOrder)(lv, cars.map(c => c.i))) continue;
     const blockers = countBlocked(lv);
     if (!check(cars, blockers)) continue;
     const rr = rngFrom(rrSeedOf(t));
@@ -630,9 +876,14 @@ function searchLevel(p, seedOf, rrSeedOf, tries, nSmart, nRand, check) {
 
 /** A main level. Same seeds as the shipped levels. */
 function generate(L, seedBase = 1000) {
-  const p = TUTORIAL[L] || paramsFor(L);
-  return searchLevel(p, t => seedBase * 7919 + L * 131 + t, t => L * 17 + t, L <= 2 ? 30 : 60, 140, 120,
-    (cars, blockers) => !(L === 3 && !cars.some(c => c.len === 4)) && !(L === 1 && blockers));
+  let p = TUTORIAL[L] || paramsFor(L);
+  const check = (cars, blockers) => !(L === 3 && !cars.some(c => c.len === 4)) && !(L === 1 && blockers);
+  let b = searchLevel(p, t => seedBase * 7919 + L * 131 + t, t => L * 17 + t, L <= 2 ? 30 : 60, 140, 120, check);
+  for (let k = 1; !b && k <= 3; k++) { // relax crowded obstacle levels until one fits
+    p = { ...p, n: p.n - 2, cones: Math.max(0, (p.cones || 0) - 1), gCars: Math.max(2, (p.gCars || 2) - 1) };
+    b = searchLevel(p, t => seedBase * 7919 + L * 131 + 997 * k + t, t => L * 17 + 31 * k + t, 40, 140, 120, check);
+  }
+  return b;
 }
 
 /** Endless level k: starts near level 30 difficulty, reaches the expert levels by k = 50, then varies. */
@@ -644,6 +895,14 @@ function endlessParams(k) {
   if (k % 10 === 1 && k > 1) { p.target += 0.12; p.n -= 2; }
   p.band = k % 3 === 0;
   p.bandCars = 4;
+  if (k >= 25) { // obstacles join endless mode
+    const r = rngFrom(k * 9173);
+    if (r() < 0.4) p.mystery = 2 + Math.floor(r() * 4);
+    if (r() < 0.3) { p.garages = 1; p.gCars = 2 + Math.floor(r() * 2); }
+    if (r() < 0.35) p.cones = 2 + Math.floor(r() * 4);
+    if (r() < 0.3) p.locks = 1 + Math.floor(r() * 3);
+    if (r() < 0.25) p.mq = true;
+  }
   return p;
 }
 
@@ -652,7 +911,59 @@ function generateEndless(k) {
   const p = endlessParams(k);
   let b = searchLevel(p, t => 900001 + k * 7919 + t, t => 40000 + k * 17 + t, 12, 50, 40, () => true);
   if (!b) b = searchLevel(p, t => 950001 + k * 7919 + t, t => 60000 + k * 17 + t, 40, 30, 20, () => true);
+  // crowded obstacle mixes: ease off a step at a time until a level fits (never leaves the player on an error)
+  for (let j = 1; !b && j <= 6; j++) {
+    const q = { ...p, n: p.n - 2 * j, cones: Math.max(0, (p.cones || 0) - j), gCars: Math.max(2, (p.gCars || 2) - 1),
+      locks: Math.max(0, (p.locks || 0) - (j > 2 ? 1 : 0)), minCars: undefined, bandCars: j > 3 ? 3 : p.bandCars, garages: j > 4 ? 0 : p.garages };
+    b = searchLevel(q, t => 970001 + k * 7919 + j * 389 + t, t => 80000 + k * 17 + j * 53 + t, 40, 30, 20, () => true);
+  }
   return b ? b.lv : null;
+}
+
+/** Lot sizes for custom levels: columns × rows. */
+const CUSTOM_SIZES = { s: [6, 8], m: [7, 10], l: [8, 11], xl: [9, 12] };
+
+/**
+ * Settings from the custom level screen → generator parameters.
+ * o: {size, cars, colours, sizes:[4|6|10], diag:0-2, conveyor, spots, mix:0-2, difficulty:0-3, seed}
+ */
+function customParams(o) {
+  const [w, h] = CUSTOM_SIZES[o.size] || CUSTOM_SIZES.m;
+  const sizes = {};
+  if (o.sizes.includes(4)) sizes[2] = 5;
+  if (o.sizes.includes(6)) sizes[3] = 4;
+  if (o.sizes.includes(10)) sizes[4] = 2;
+  if (!Object.keys(sizes).length) sizes[2] = 1;
+  const mix = [{ pPark: 0.3, stick: 0.75 }, { pPark: 0.45, stick: 0.5 }, { pPark: 0.6, stick: 0.25 }][o.mix] || { pPark: 0.45, stick: 0.5 };
+  const diff = [
+    { target: 0.75, randCap: 1, blockBias: 1 },
+    { target: 0.45, randCap: 0.4, blockBias: 2 },
+    { target: 0.22, randCap: 0.2, blockBias: 2.5 },
+    { target: 0.08, randCap: 0.1, blockBias: 3 },
+  ][o.difficulty] || { target: 0.45, randCap: 0.4, blockBias: 2 };
+  return {
+    w, h, n: o.cars, k: o.colours, sizes, pDiag: [0, 0.22, 0.45][o.diag] || 0,
+    band: !!o.conveyor, bandCars: 3, spots: o.spots, minCars: Math.max(3, Math.floor(o.cars * 0.75)),
+    minDiag: [0, 2, 4][o.diag] || 0,
+    mystery: [0, 3, 6][o.mystery || 0], cones: o.cones || 0, locks: o.locks || 0,
+    garages: o.garages || 0, gCars: 3, mq: !!o.mq,
+    ...mix, ...diff,
+  };
+}
+
+/** One custom level. Same settings and seed give the same level. Fewer cars are tried if they don't fit. */
+function generateCustom(o) {
+  let p = customParams(o);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const b = searchLevel(p, t => 2000003 + o.seed * 7919 + attempt * 131 + t, t => 3000017 + o.seed * 17 + attempt * 7 + t, 16, 50, 40, () => true);
+    if (b) return { lv: b.lv, cars: b.lv.c.split(';').length };
+    // first fewer cars; if it still won't fit, fewer obstacles too (every level shown is still checked winnable)
+    p = { ...p, n: Math.max(3, Math.round(p.n * 0.8)), minCars: Math.max(3, Math.round(p.minCars * 0.8)), minDiag: Math.max(0, (p.minDiag || 0) - 1), cones: Math.max(0, (p.cones || 0) - 1) };
+    if (attempt >= 3) p = { ...p, n: Math.max(p.n, 6), minCars: 3, garages: Math.max(0, (p.garages || 0) - 1), locks: Math.max(0, (p.locks || 0) - 1), bandCars: 2 };
+    if (attempt >= 5) p = { ...p, cones: Math.min(p.cones || 0, 2), mystery: Math.min(p.mystery || 0, 2), minDiag: 0 };
+    if (attempt >= 7) p = { ...p, garages: 0, locks: 0, cones: 0, band: attempt >= 8 ? false : p.band };
+  }
+  return null;
 }
 
 function countBlocked(lv) {
@@ -743,7 +1054,107 @@ const LEVELS = [
   {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"7,11,2,2,c;4,1,0,2,p;7,4,2,2,p;6,0,2,2,b;6,8,2,3,g;2,2,6,2,r;2,1,6,2,c;2,3,6,3,p;3,0,6,4,r;0,8,4,3,p;3,8,2,3,o;4,11,2,3,b;8,9,4,2,y;5,1,0,2,r;4,9,2,2,y;1,11,2,3,b;1,8,3,3,b;2,4,6,3,o;2,5,4,3,y;1,7,0,3,g;0,6,4,2,g;3,3,1,2,g;8,7,0,3,r;8,1,5,4,o;7,10,6,3,c","q":"bbbpcpccppgbcrgccpppccgprgrrppppprrppgporogoooorrrprpbrbpbyyyrprrrbbyybbbbrbrbbyyyboooybgbbygggyoobboggrgyggygoooooggoyrrrrcgcorooocccgc"},
   {"w":9,"h":12,"s":4,"b":null,"c":"4,1,0,2,p;1,11,6,2,b;6,10,4,2,y;1,5,7,2,o;1,2,6,2,r;4,10,4,2,c;1,9,6,2,r;1,6,6,2,c;2,10,4,2,b;6,9,2,3,y;6,7,4,2,p;1,1,1,2,c;7,2,1,2,c;7,10,4,2,o;8,4,4,4,r;4,2,2,2,o;2,3,6,3,o;4,3,6,2,r;0,8,0,2,g;7,0,6,3,b;2,5,1,2,p;5,9,6,3,g;1,10,6,2,b;7,5,0,3,y;5,6,0,2,p;3,1,5,2,y;3,10,4,2,g","q":"ppbpyyyybpoorbbroorrrbbbbccyycycrcrrycppccpcycccyoocrrorrcrrrpcoooooooooorrrcgrbrrggbbrbbbpobgggpybyygpggpgypypbpyyyyygpbggg"},
   {"w":9,"h":12,"s":4,"b":null,"c":"7,3,2,2,r;2,11,6,3,c;5,10,4,2,o;6,4,2,3,c;7,8,1,2,b;3,6,2,4,y;4,8,2,3,b;7,10,4,2,y;5,0,2,2,b;4,2,0,2,r;3,1,6,3,p;2,8,4,2,b;8,1,6,4,p;2,2,6,3,c;3,9,4,3,y;4,5,7,3,o;6,3,0,2,o;5,3,6,2,p;6,9,2,3,g;2,0,2,2,g;8,10,4,2,r;0,9,2,2,r;0,6,4,3,o;0,0,2,2,p;6,5,2,3,c;4,7,6,3,g;1,5,4,2,g","q":"occrccrcooccrccryyybcybbyycyyyybbobbcrbyyybrbrrpbbppppbbppbbpppcccpbppppccpyyyybyyoooooycpoogggpoggggrrrrrrggpoproorppcppoogoccgggoggcgggcggco"},
-  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"2,9,6,2,g;5,10,4,2,g;4,10,4,2,p;7,11,2,2,y;1,10,6,2,y;3,10,6,2,r;3,1,0,2,b;7,3,2,2,o;7,10,2,2,p;5,9,6,3,o;6,8,4,4,r;4,1,0,2,o;7,8,2,2,b;6,4,2,2,p;0,8,2,3,o;7,9,2,2,r;3,11,6,3,b;0,2,4,3,y;8,1,0,2,c;2,4,2,2,g;1,1,4,4,b;0,0,2,3,b;5,1,2,3,c;4,7,0,3,c;5,3,6,3,p;8,2,6,2,c;6,6,0,2,y;2,6,0,2,r;0,7,0,3,g","q":"ggpgygpgygyyryypyrrrbgbbygpbooopooooroorrroobbrbpoooprpbrrrrbprprbpborooroyyboybpyobbcbbbbgcccbbbbgybbbcccbbgcycccppcbpccppgcccbcrccgggrrryypggyyg"}
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"2,9,6,2,g;5,10,4,2,g;4,10,4,2,p;7,11,2,2,y;1,10,6,2,y;3,10,6,2,r;3,1,0,2,b;7,3,2,2,o;7,10,2,2,p;5,9,6,3,o;6,8,4,4,r;4,1,0,2,o;7,8,2,2,b;6,4,2,2,p;0,8,2,3,o;7,9,2,2,r;3,11,6,3,b;0,2,4,3,y;8,1,0,2,c;2,4,2,2,g;1,1,4,4,b;0,0,2,3,b;5,1,2,3,c;4,7,0,3,c;5,3,6,3,p;8,2,6,2,c;6,6,0,2,y;2,6,0,2,r;0,7,0,3,g","q":"ggpgygpgygyyryypyrrrbgbbygpbooopooooroorrroobbrbpoooprpbrrrrbprprbpborooroyyboybpyobbcbbbbgcccbbbbgybbbcccbbgcycccppcbpccppgcccbcrccgggrrryypggyyg"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,10,4,2,p;6,3,2,2,o;3,9,6,3,y;4,10,3,2,r;3,5,6,2,g;2,7,4,2,p;6,8,4,4,b;4,7,3,2,y;3,3,4,2,o,h;5,5,5,2,r,h;0,6,2,3,r;0,8,2,2,g,h;1,1,4,3,b;5,2,6,3,c;3,1,6,2,c","q":"opoyyrryooggrrppyppbypbgbbbybbyyyppbbbooogyrorbrggrrbgbgccrbcbbccrcccccrrr"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"0,6,4,2,p;4,4,2,3,g;8,3,0,3,c;1,0,6,2,p;1,4,6,2,r;2,9,4,3,b;4,8,6,3,b;1,10,4,2,o;5,2,2,2,o,h;4,11,6,2,y;3,2,2,2,c;1,5,6,2,g;0,1,4,3,r,h;8,7,4,4,y;6,8,2,2,r,h","q":"gggpppccpccgrgprrrcbcpbbgbbbboobopbooooobbpbryyrccccgyyryyryyyrgggryyyryrrry"},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"2,3,4,2,r;3,1,0,2,r;3,10,4,2,b;0,4,2,2,b;5,10,1,3,y,h;8,6,4,2,g;0,8,2,2,y;5,3,2,4,y;5,1,2,2,g;7,11,6,3,p,h;6,5,4,2,c;0,7,0,3,b,h;1,3,7,2,o;4,1,0,2,c;0,1,2,3,c,h;4,6,0,2,o;4,2,6,2,p;5,7,0,2,r,h","q":"rrbrbrryyybrbgbgrbrybyyyyyyygyggyppygygyyyppyycpbcbbcbbbgoopocbccocccroppcrccrorccppoo"},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"4,8,4,2,p;6,9,1,2,c;2,4,6,3,b;5,1,2,4,g;2,9,4,3,g;1,9,6,2,y;4,4,6,2,p;2,0,2,4,g;8,4,0,2,b,h;3,3,6,3,r;0,1,1,2,y;1,7,0,2,b;1,10,4,2,c;4,5,4,2,o;6,2,3,2,o,h;8,11,0,4,r;2,6,0,2,p;6,5,4,3,o;6,11,6,2,y,h","q":"pbpgbbgcbbbcgggpggcgpggyyyypgggggpgggggbbgbgcpbrrrgprbggybyrrgyycccooocrrrrorbpprrorrppooboyyryoooyooo"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"0,2,0,3,p;5,11,2,2,c;4,9,2,3,b;7,0,2,2,o;3,1,0,2,p;8,8,0,2,y;0,4,0,2,c,h;1,10,6,2,g;3,11,2,2,o;4,0,2,3,o;1,1,0,2,r;3,8,4,3,g,h;6,8,2,2,y,h;5,10,2,3,b;6,2,7,2,y,h;7,6,4,2,r,h;6,4,0,2,r;4,5,6,3,b;0,6,4,4,c","q":"pboocccbbcpbopbppbppyyyppycgggcoocgooooocoggggprrgyoogrryybyyyrobryryrbrrrccccbbbcccbbrbcccbbb"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"2,2,0,2,o;2,8,6,2,p;6,4,2,2,y;5,8,4,3,p;1,1,6,2,r;8,0,6,4,g;5,2,6,3,p,h;2,4,6,3,g;2,3,6,3,y;8,3,0,3,g;5,3,6,3,r,h;6,8,3,2,r;8,8,4,2,c;3,5,4,3,c;4,1,2,4,b,h;2,5,4,2,b;8,6,0,2,o;4,8,5,4,o;5,5,4,3,b,h","q":"oppyyopppypyggoogggggggpprggpppppyyppyyyggpggggryrgrrrrrrggcgrrrcccgbbcbbrbcbbbccbbboobbccorboobobbbbooooobooo"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,2,0,2,r;0,8,4,2,r;6,9,4,3,c;8,2,0,2,p;7,1,0,2,o;7,11,2,2,o;7,7,2,2,r;1,5,5,2,p;2,2,0,2,y;3,10,6,3,o;1,11,2,4,g;2,7,4,3,g,h;8,8,4,3,g;3,4,1,4,y,h;6,8,6,2,y,h;6,3,4,3,b,h;0,1,2,2,p,h;7,5,4,2,b;1,2,4,3,c,h","q":"rrrrccorcprrroocpccrrrropopppooyoggggooooggggyypyggopggyyyyyyyyoygggygpggpppggbgbbbbybybcbcccybcygbc"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"2,7,6,3,o;4,8,6,3,c;0,10,4,2,b;8,9,4,3,y;6,10,5,2,b;3,0,6,2,g;5,6,4,4,o;8,2,0,2,c;0,2,0,2,y;7,9,4,3,p;1,11,2,2,p;7,0,6,2,r,h;2,10,2,3,r,h;6,7,0,4,g,h;7,5,4,3,g;3,3,3,3,p;5,1,4,3,y,h;0,6,1,3,o,h;8,4,6,2,b","q":"occoyccbooboybbyyyycbggggbbooobooyoyyycppppocooopppprrrpprcccgrrggggggrggrggpgppprryypyyoooooggyoogbbbgpby"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"7,8,4,4,c;5,1,2,3,g;6,0,6,3,r;2,9,6,3,o;4,3,0,3,p;1,3,5,2,c;4,8,6,4,o;0,6,4,2,p;8,8,4,4,o;4,11,2,3,y,h;3,10,6,3,g;5,4,6,3,y,h;6,6,4,2,c,h;2,2,6,3,g;6,2,6,2,r,h;4,5,4,3,b;7,3,2,2,b;5,10,0,3,r;2,6,4,2,y,h;1,6,0,2,b,h","q":"cccooogggccrrccrorrrppopggpcccpcogoopoooooooooyooyypcoooyyooccpooyggpyyyccypcgggycggggrbbbygrbggbrryyryybrbbbrrrrbbbbb"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,1,6,4,o;6,3,0,2,y;3,0,6,4,p;4,5,2,4,y;8,9,4,2,b;3,4,7,3,o;1,6,0,3,c;1,9,7,2,p;5,9,6,4,g,h;0,7,0,4,p,h;2,5,2,2,o;7,4,6,3,c,h;7,2,0,3,g;7,8,0,2,c,h;8,7,4,2,b;3,2,2,2,r;3,10,4,2,r;4,8,2,3,y,h;6,6,6,3,b,h;1,11,1,2,g","q":"opyyyooypypyyyppppooybppybboypoooooooyoyooccccycpgcpgggpgppppgoogggbccocggggcppcgppcgcppcpccrobbbrrrgyrrbybbbbgybbygygryrg"},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"4,2,6,3,o;3,4,6,3,g;6,1,7,2,b;2,3,6,2,o;7,4,2,2,p;4,8,2,4,g;3,5,4,3,r;6,2,4,3,c,h;1,0,6,2,y;4,3,2,2,c,h;2,8,6,3,y;1,1,6,2,r;7,1,0,2,p;2,7,0,2,c,h;7,9,2,2,r;5,9,5,3,b;1,6,4,2,g,h;0,5,4,2,o,h;8,1,4,2,p,h;3,1,2,2,b","q":"oogoogoooppppgobggbgrgggoggggggrrrgoyycbyybcyccyycyyrrrcrrcryccpcbcrcpcbpprbbrbbooggrgocppbbobpgpb"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"7,0,2,2,b;0,3,0,2,g;6,11,2,2,o;7,4,1,2,c;7,2,0,2,r;3,3,7,2,r;3,10,6,4,p;2,1,7,2,c;0,7,0,2,p,h;7,9,1,2,g;7,5,4,2,c;6,0,6,4,b,h;5,6,0,2,o;8,5,4,3,y,h;4,1,3,3,o,h;1,8,4,2,b;2,4,6,3,p;4,4,6,2,y,h;1,7,0,3,y;5,9,6,2,r","q":"bbboocgbgogccrrrgrcrprrrpppccpppppcopppcggggboccbbobbbobcbpbpoooocoybbppyboppbppyyyyybyyoyyyyryyrryr"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"6,0,2,2,g;6,5,2,3,b;0,9,4,3,c;2,2,6,2,y;8,8,4,3,c;8,6,4,2,g,h;3,0,2,2,c;2,0,6,3,r;4,2,6,2,y,h;4,5,0,3,o;6,10,4,2,o;5,6,2,3,p;7,8,4,2,o;6,1,2,3,r;2,9,5,2,r;4,11,2,2,g;5,4,1,3,b;3,8,2,2,p;4,9,4,2,b,h;2,5,5,3,p","q":"cbyyybggcgccbccccgbbggcbccccggccrrycroyrryyropopoyoporrrrroroorrpoogppbbbboroogpprbgbbpppgbpppppbb"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"5,11,2,2,g;0,10,4,2,y;3,1,0,2,c;4,3,0,2,y;4,10,6,2,c;5,4,2,3,o;3,6,6,2,p;0,2,0,3,r;7,9,3,2,c;5,10,2,2,p,h;2,7,6,2,b;6,6,2,3,g;6,8,1,2,b;1,8,6,2,r;1,3,0,2,p;5,6,7,3,r,h;5,0,4,2,b,h;8,1,5,3,g;4,9,0,2,y,h;1,9,2,3,o,h;2,0,4,3,o","q":"yyyycygyggcccoococyccoopoyrccprcpprcppbprbrpgbgggbbrrrbprggpprgrrbbggpbbrgggbbyyoyryoroogoooooooor"},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"6,4,2,3,b;0,8,4,3,c;2,8,6,2,c,h;2,0,6,3,p;4,10,2,3,y;3,4,2,3,b,h;5,8,6,3,c,h;8,3,0,2,b;3,9,2,3,y;1,10,2,3,p,h;3,11,6,3,r;5,2,2,2,r;6,8,2,3,g;4,1,6,3,g;7,1,0,2,g;6,11,2,3,p;5,6,4,2,r;2,5,4,3,y,h;1,2,5,2,o;4,5,4,3,o;6,7,0,2,o,h","q":"ccccbpbbccccccpyypyybbbypccbcybpbpbbcbyyppyybbbppyppbcrcgrgggrrrrrrrgggyrgpgrpgpgprrgpyyryygggopoyyooooooooooogo"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"5,6,3,3,r;2,1,1,2,o;5,5,2,4,o;8,1,0,2,g;1,11,7,2,c;5,10,0,2,g,h;1,1,0,2,y;7,9,4,3,c;2,3,1,3,c;1,5,6,2,y;0,6,4,4,g;4,5,0,2,b;0,2,4,2,b,h;1,9,2,4,b;7,2,0,3,p;3,5,6,2,p,h;2,11,2,4,y,h;7,4,0,2,r;4,7,0,2,p;2,6,4,3,o,h;1,4,0,2,r","q":"roorooooogggorrroorogyyygogyocccocycccccyyccccggggccbggbggggggbbbbbbbbbbbppbbppbybpcpppyrrypyryyyyyyrypooorprorppborop"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"6,6,6,2,b;1,11,6,2,p;4,4,2,4,c;7,10,1,2,b;6,2,3,2,r;1,7,4,2,c;5,11,6,4,y,h;6,11,2,3,p;0,4,2,2,c,h;0,10,0,2,y;3,5,6,3,g;1,0,4,2,y;4,1,2,3,g;5,10,6,4,b;8,7,6,3,r;4,0,6,3,g;7,5,4,2,o;7,0,2,2,o;4,3,0,2,r;8,3,0,2,p,h;2,3,2,2,o","q":"bbbccbcrpccrrrcbpcccbcpyccbyybccycyyyyccpppppyypyggggcgyyypbggybbbbbgbgrryyybgrgggggbgbrgrgoorrrpoooooporroppooo"},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"2,9,4,2,o;1,11,6,2,r;1,8,4,2,g;3,10,4,2,r;7,4,2,2,r;5,9,1,2,g,h;4,10,2,4,b;6,2,4,3,c,h;0,4,2,2,b;7,11,2,2,b;1,2,7,2,y;2,6,0,2,o;4,1,2,3,y;3,0,6,3,y;8,5,4,2,c;2,3,6,2,c;7,7,0,3,p;5,7,0,3,o;0,10,0,2,p;5,3,0,2,p,h;8,2,6,2,g","q":"rrgrrrroorrrrggoobbbbbrrbcgcccccbbbggbbbyyybbggbbbyyyyybyyyccycoooycocpoopppppoypooppyoyccpppgpcgggp"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,2,0,2,o;5,4,0,3,r;7,9,2,2,o;3,7,4,2,o;4,4,6,2,r;7,6,2,2,r;1,9,6,2,c;6,8,2,3,g;4,8,2,2,b,h;2,11,7,2,b,h;2,0,6,2,o;2,3,0,3,c;6,2,0,3,p;3,6,2,4,b,h;1,7,4,2,p;4,3,0,4,y;5,5,2,4,y;8,0,6,2,c;8,7,6,2,y;6,11,0,3,g;8,2,4,3,p;0,2,2,2,g,h","q":"ooroooooooorrrorrrrcrocggrcgggbbcgbborrobrccbccoopppppcbcrbbypyybbbyyybyyyyyyyyybbcpppypbbbyygyggcyypccpyypggggpgppggy"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,3,0,4,y;4,10,4,2,p;6,2,0,2,b;7,1,0,2,p;8,5,0,2,b,h;3,1,0,2,c;2,0,6,3,o;6,9,2,3,y;5,0,6,2,o;3,8,4,4,r;2,7,6,3,o;5,11,2,2,g;0,9,0,2,c;4,3,0,3,p;1,11,2,2,b,h;5,4,2,2,r,h;1,3,0,3,g;1,8,4,2,g;7,5,5,4,y;7,7,2,2,c;4,5,7,3,y;7,3,6,2,r","q":"ypypyyppbbyyypbbbbbbccyopooccyyypoooyrrroyyyrorrrpooooyggooorrcccocggprbbgrggpggpggbbrygppyyyryypccyyryyyryryyyggycrcr"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"4,0,6,2,r;7,4,6,4,o;1,9,3,2,p;3,3,6,4,p;4,8,2,3,r;0,10,0,2,c,G0;0,10,0,2,c,G0;6,7,0,3,g;7,9,6,3,b;8,10,6,3,b;6,0,6,2,g;1,5,4,3,b;8,0,6,2,y;3,6,0,2,y;7,7,0,3,o","q":"rrppporooopppprrcrcocpropooprrrcoppgccgggppobbbbcbbgbgbbbgbcbbyybbyyoogggobbybyooyyo","g":[[0,11,0]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"2,2,0,2,g;7,6,4,3,b;3,1,2,3,c;6,0,2,3,b;4,7,7,2,r;5,5,1,4,y;1,3,2,2,g,h;6,10,0,2,p,G0;1,10,6,2,y;6,10,0,2,o,G0;0,7,4,3,b;3,4,2,2,o,h;5,9,6,3,r,h;6,10,0,3,p,G0;2,6,6,3,c","q":"ggcbbgbccbbgcbbbbcrrrbyyyyyyycbyyrpppbyyygggyogboobbporroorrbrbobppocpccpprcccyp","g":[[6,11,0]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,1,6,4,b;7,8,1,2,g;6,5,3,2,g;3,4,0,3,b;7,9,2,2,c;7,0,4,2,c;1,9,6,2,g;8,5,4,2,o;8,1,4,3,r,h;2,4,0,2,o,h;6,7,7,2,p;6,1,4,3,y,G0;1,11,2,4,r;1,5,4,2,y,h;2,6,2,2,r;4,8,4,3,p,h;6,1,4,3,b,G0;4,1,2,2,p","q":"gbbbbbbbgggcbbbbgcgbcccggggcbooogcgcrrrooppbprrbbooyyorrrpyryrrrryyyrprprppybrrrbbbpbbpypprppy","g":[[6,0,4]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"3,8,2,3,r;5,11,6,4,c;8,11,6,3,b;2,4,7,3,y;4,9,3,2,o;5,3,6,3,b;2,0,3,2,r;1,0,5,2,o;5,0,6,2,o;0,8,4,2,g;7,3,7,3,c;2,9,5,2,c;8,7,0,3,g;0,5,4,2,b;3,2,6,2,g;7,10,6,2,r,G0;7,7,0,2,p;7,10,6,2,p,G0;4,6,4,2,y","q":"rryyyycccrrcccybcrbbybbbcbbccboorrorroooooorggoccoccgbbogcccggcbgccggbbggpbrgrrggppppbyypyyrpp","g":[[8,10,6]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"2,8,6,2,o;5,3,2,2,p;6,0,2,3,b;1,1,6,2,p;5,8,4,3,g;2,4,1,4,o;4,9,7,2,o;2,1,1,2,c;8,9,4,3,r;1,11,2,3,y;1,10,2,3,g,G0;2,5,4,2,c;6,1,2,3,y;1,4,0,2,b;1,5,4,3,c;7,7,0,3,r;5,6,0,2,b;1,10,2,2,y,G0;5,4,6,2,g","q":"pbbbbbbppoopoggoooppoopgogooogooooocgrrccpyyycrorcygggyyccggcrrccyybccccbgrrrbbbbyyyygybrgbgrgyyyr","g":[[0,10,2]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"7,8,2,2,b;1,1,6,2,o;6,4,6,3,c;7,0,2,2,c;8,2,0,2,g;3,10,4,2,p;3,6,7,2,p;7,10,2,2,y;4,1,6,3,y;2,10,0,2,b,G0;8,5,4,3,r;3,9,0,2,y;2,10,0,2,b,G0;1,3,7,2,r;5,0,2,2,c;1,9,0,4,o;5,11,2,2,g;5,5,2,3,r;2,10,0,3,o,G0","q":"bbccoboccobcccopppggggpcyyyyypbybpbbrryrycppyrryyrrrrbbbyrcbgcgooygooocccyoooroorooorroorrgo","g":[[2,11,0]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"3,3,6,3,c;2,10,6,3,r;7,1,7,2,y;7,4,0,2,o;8,4,0,3,c;1,8,6,2,g;3,2,0,3,r;2,9,0,2,p,h;1,2,0,2,b;5,3,2,2,r,h;5,10,4,2,c;7,11,6,2,g,G0;4,8,6,2,y;5,7,0,2,y,h;6,5,4,3,g,h;4,1,4,4,o,h;7,5,4,3,p;7,11,6,2,o,G0;3,7,0,2,b","q":"ccccyyccrrrorcyycogocgrcgogcrrrbbppprprcrbrrgggrcccrryyygcgyyggggyoyooobyopooooobbooppbpgbpoop","g":[[8,11,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"6,9,2,3,p;5,5,2,3,b;3,1,2,4,o;4,2,6,3,b;1,6,4,2,o;4,6,0,2,c,h;0,1,1,2,o;0,7,0,2,y;5,6,3,2,g,h;5,2,3,3,r;4,11,0,4,g,h;7,7,1,2,p;2,10,4,2,y;7,0,6,2,p,G0;2,7,4,3,y;8,11,6,2,r,h;7,0,6,3,c,G0;2,6,2,2,g,h;7,0,6,2,r,G0","q":"ooboobbobpbpopbbbbbobbocooocppcopyoyyygggocgrprrgggroggggggoopoyypyyrrppryyyrpryrpccpgggcgrcryrgcycr","g":[[8,0,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,10,4,2,b;0,1,0,2,g;8,4,0,2,r;2,3,2,4,g;8,8,4,2,c;0,4,0,3,g;0,7,4,4,y;2,4,6,2,r;3,10,7,3,y;4,11,2,4,c;8,7,0,2,b;1,1,4,3,b,G0;3,6,0,2,r;5,6,6,2,y;6,7,4,3,p;7,8,4,3,p;1,1,4,3,p,G0;1,1,4,3,o,G0;7,2,0,3,o;6,4,2,2,c","q":"bggrrbggggrbbcggcgrgggggyrgggyyggyryyyyyccgyccybyccbyrcccbycyccbrrbyypbppprrbprppbppbbppoyyooppoopoccpocopcpoooopy","g":[[1,0,4]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"0,3,0,2,y;2,3,6,2,c;2,11,6,2,c;4,4,6,2,p;8,3,0,4,r;2,8,4,3,r;2,0,6,2,g;3,11,2,3,c;6,4,6,2,y;1,10,6,2,p;3,3,0,4,b;8,8,5,3,p;3,8,2,3,o;4,5,4,3,o;6,1,4,3,y,G0;3,5,4,2,g;0,6,4,2,r;7,5,4,3,b;6,1,4,2,o,G0;0,8,4,2,b","q":"cyyccpcyyccrpccrrgprrrrrrrccccrggrcrrcrgpbbbbyybbbppbpyrbpppopboooopopooyoggggyrryooyyobrrbyooobbyobpbbbbb","g":[[6,0,4]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,11,6,4,r;4,0,6,4,b;1,8,4,3,o;8,10,4,2,r;2,7,6,3,c;5,3,2,3,y;6,1,2,3,p;4,3,0,2,p;3,3,6,2,y;8,8,4,2,o;5,2,0,3,r;8,6,4,2,o;0,5,0,2,g;5,6,0,2,b;7,10,0,2,y,G0;4,7,2,3,g;7,10,0,2,b,G0;0,6,2,2,g;7,10,0,2,c,G0;3,5,6,3,p","q":"rbrrrrbbbrrrrrrrocobbccbocccbrbbropyyppyppypppoyyooyyrryoporrrrygooopyybobgyogbbbbggggggggcggbcccgppppybpp","g":[[7,11,0]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"3,10,6,3,y;2,1,6,3,o;2,8,6,3,y;1,4,0,2,b;6,4,0,4,b;5,1,7,2,b;6,8,2,2,r;2,11,2,3,p;5,3,0,2,g;3,1,4,2,p,G0;1,7,0,3,r;3,6,4,2,y;6,10,1,2,c;2,3,4,2,r;3,1,4,2,g,G0;0,5,4,3,c;8,4,6,2,g;4,7,0,3,o;8,0,4,3,o;3,1,4,3,p,G0","q":"yybbooooyyyybbyybbybobbbbbbbybrrbyrbbyppprpppggrggrryyppprrrproyrggggrcccycooccgcooggcrccogooppooppooopp","g":[[3,0,4]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"1,3,2,4,o;4,9,4,3,o;8,8,4,4,c;1,2,1,2,g;7,4,2,2,p;1,8,3,2,p,h;0,4,0,3,r;3,4,6,3,b;3,7,0,3,g,h;5,10,1,2,b,h;6,11,2,2,c,h;6,2,2,2,p;5,1,2,4,y;1,11,2,3,g,G0;6,5,4,3,b;7,7,0,3,o;5,4,2,2,r,h;1,11,2,2,r,G0;5,7,0,2,y;4,7,0,3,y,h","q":"oooooooccccoocgggopoccpcocgoooorrpprrbpbrrbbpgggcbbgbbccgbpgbyypcgyyyyppggggyygypcpbborbbboyrroryoooyryyrbyyyyyryr","g":[[0,11,2]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"2,0,2,3,g;8,10,4,2,c;7,3,6,2,c,G1;0,0,2,2,y;6,2,2,2,o;1,6,7,2,g;3,4,6,4,p;7,3,6,2,r,G1;4,2,2,2,r;3,6,7,2,r,h;3,11,2,4,y,h;0,2,2,4,b;3,10,0,3,o;1,10,2,2,b,G0;0,9,0,3,o,h;7,9,6,2,b;8,8,6,3,p,h;1,10,2,2,p,G0;4,5,4,3,y;8,5,4,2,g,h;6,4,4,4,c","q":"ggccccyyggcgcyoygpoppcpppocropprrrrrrpgrrgyyyggbrybyypbbborryooobbybbbboobbbbppboobbppppopyygpgoyyyopyoyyggcccpccccccc","g":[[0,10,2],[8,3,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"2,4,0,2,g;6,2,2,2,o;6,10,4,2,g;0,1,0,2,o;1,4,0,2,b;0,3,0,2,b,h;7,9,4,3,r;8,10,4,2,c;1,7,5,2,y;1,10,6,2,p;0,4,4,3,b;2,11,2,4,r,h;4,6,4,4,y;8,4,5,4,p,h;5,4,6,3,p,h;7,8,6,2,c,G1;7,8,6,2,y,G1;5,0,4,4,c,h;3,2,2,2,r;7,1,6,2,g,G0;7,1,6,2,o,G0","q":"ggggggbbgoooobboobboobccrrrrcrcgyppbbbbbbpyypybrypppppyyryppyyrpppyypccccppyyyrycprprcccyrrrcccyrcrrgrrgggpccroooo","g":[[8,1,6],[8,8,6]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"6,8,4,2,c;2,10,5,2,r;6,4,2,3,y;1,8,4,2,o;2,1,4,3,y;0,4,2,2,c;1,0,5,2,b;7,2,6,2,r,G0;4,9,4,2,p;8,8,6,2,g;7,2,6,3,o,G0;6,3,6,4,p;7,0,6,2,o,G1;3,7,0,3,p;7,0,6,2,g,G1;8,6,0,2,c;6,7,0,3,b;5,7,0,3,b;0,10,0,2,g;7,0,6,3,y,G1;7,2,6,2,r,G0","q":"ryyrroryooccycyyyycccyobbbbycrprpyprrggcgooogyppooppoooopppgppppccobbgppbgbpbbpbpbpbbbbgyyccyyrggrrgyygr","g":[[8,2,6],[8,0,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"1,1,7,2,r;4,3,2,2,o;5,2,2,2,r;6,8,4,2,o;5,10,4,2,r;3,0,6,2,p;8,1,7,2,y;6,4,4,4,c;2,10,4,2,b;1,4,2,2,p,G1;4,11,6,2,c;1,5,2,3,p,G0;2,8,4,2,b;8,9,6,2,g;3,2,0,2,b;6,1,6,2,c;5,7,0,2,g;1,2,2,2,g;1,6,2,4,y;1,5,2,2,y,G0;1,4,2,2,o,G1","q":"rrroorrorrorrrpoorypoyoccppcbbcbcycccybcrcbcppcbpppcggbggppbpcbppbccgccgygyyyybyygyygggybogoooyyyy","g":[[0,5,2],[0,4,2]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"4,9,4,2,p;5,6,2,3,b;2,10,6,2,c;2,2,2,3,y;4,5,2,3,o;1,11,2,2,r,G0;1,11,2,3,g,G0;3,6,6,4,o;4,0,4,2,p;8,9,4,2,g;2,1,1,2,c;1,8,4,2,g;7,1,6,2,y,G1;3,9,6,2,y;1,3,4,3,b;7,1,6,2,r,G1;6,9,6,2,o;6,10,2,2,r;6,4,2,3,b;8,0,6,4,c;6,8,0,2,p","q":"bbcbycppbpyyybycboooyrrprgoggroocooooogogogcpgggoopopgycccgggyypyyyybrbbbbbrrroorrrybboorgcbbcccbppccccccbpp","g":[[0,11,2],[8,1,6]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"4,2,2,3,o;3,4,6,4,b;4,4,0,2,b;2,1,5,3,g;5,1,2,2,c;6,8,6,4,g;3,11,6,3,y;8,8,6,2,c;1,9,6,2,p;5,10,4,2,y;7,11,6,2,r;2,5,4,2,o;2,0,6,2,c;7,4,2,2,r;7,0,6,2,r,G1;2,10,2,2,p;5,6,4,2,b;7,0,6,2,p,G1;8,5,4,3,y;7,3,6,2,r,G0;7,3,6,2,g,G0;4,6,0,2,o","q":"bboggobbooobgbbggbbbogbyygbgggbbgycggccccppycpygpycygcoroyoocccrygyrrcppbrrbprrrbprrrpyyyyrryprbyggoggpoorop","g":[[8,3,6],[8,0,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"4,4,6,2,c;3,3,0,2,b;7,4,6,2,g,G1;2,2,6,3,p;5,3,0,3,p;7,0,2,2,o;2,9,4,2,p;7,8,4,3,g;1,8,2,2,y,G0;1,10,4,2,c;7,4,6,2,c,G1;6,7,2,3,y;1,8,2,2,r,G0;7,3,2,2,b;0,3,2,3,y,h;4,9,2,2,y,h;7,4,6,2,r,G1;5,5,4,3,o,h;1,8,2,2,b,G0;2,7,2,3,o,h;4,0,4,2,g;0,6,0,2,r","q":"cbcggpccpppggpppppppboppggogoogyggypyccccccybyyyybpypccyyyyybrbbyyryyyrrbyroobbobroobrroooooooggggrrrr","g":[[0,8,2],[8,4,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"6,7,0,3,o;3,6,2,2,g;6,11,2,2,c;3,11,6,4,c;6,8,4,2,o;1,2,6,2,r;7,8,4,3,y;3,9,2,3,p;1,8,4,3,b;2,1,4,2,p,G0;8,3,0,3,b;2,1,4,2,g,G0;1,6,4,2,r;2,1,4,3,y,G0","q":"occggoocccggcoccrrrcoocccyooyyyycroobypbppppbbppbbbbggpbpgbcbprrgyyryybyyr","k":"5,0;0,0;8,4;4,2;8,10","g":[[2,0,4]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"4,6,0,2,b;4,9,6,3,y;7,11,2,2,y;6,3,0,4,p;3,10,6,4,b;0,2,0,3,p;7,8,4,2,c;5,4,2,4,r;0,4,0,2,r;8,3,6,2,o;7,7,0,3,g;0,7,0,2,g;5,6,4,2,o;1,5,4,2,c","q":"yyybypppypppyypbbpbbbbbpppyyycbbrccpprbrbbrrrpprrcprrogorrgggobroggccoggooorggcc","k":"3,8;6,10;4,10;1,8;5,1"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,7,5,3,c;8,2,0,3,b;6,3,1,2,b;3,1,0,2,g;6,10,5,2,c;1,1,6,2,r;1,11,2,3,o,G0;6,1,6,2,o;8,5,0,3,b,h;5,8,1,3,g;1,11,2,3,y,G0;7,0,4,2,c,h;1,11,2,2,p,G0;5,3,4,4,p,h;5,0,2,2,r;1,8,7,2,y;1,3,4,2,g,h","q":"cggcbbcbbbbcgbgccbbccooobcrrocooobobgbggbgggbbyrcryyyypcpcoocprppypgpypprgypyrpgpgyrpp","k":"4,2;1,0;2,9;3,6","g":[[0,11,2]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"4,1,6,3,o;7,2,2,2,c;2,6,6,3,b;6,3,2,3,y;7,8,4,2,c;7,6,2,2,o;0,10,3,2,o;4,11,6,2,y,h;7,1,2,2,g;8,5,0,2,g,h;0,7,4,3,p,h;8,9,0,2,r;1,3,0,2,r;6,2,0,3,p;2,0,2,2,g,h;3,9,2,4,b,h;2,9,6,2,y;5,2,6,4,b,h","q":"oobccyybbyyoboyycooooobcoccoocoycgogbpgygpgpypgryrrrppggpppprrbrrybbyygggbbbbbgbbbbbppbbbbbbby","k":"0,3;4,4;1,4;6,4;6,8;5,7"},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"2,1,0,2,p;5,0,6,2,o;1,3,5,2,r;1,2,6,2,p;2,9,4,2,o;4,9,6,2,g;5,8,4,2,o;7,7,0,2,c;7,8,2,2,b;6,1,0,2,y;1,8,2,4,b;7,2,4,3,y;1,11,6,2,r;3,7,0,2,c;5,7,0,2,g;2,4,1,4,g;2,6,4,2,c;4,6,4,2,b","q":"poorpoppoggrrropooopoooccgoccbgbyybbpybbbybyrybbyrryrybcccybbgggggggggcbgcbcbbccggpbgg","k":"1,1;8,9;2,2;6,11"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"3,9,4,3,r;5,11,2,2,y;4,3,6,3,c;7,4,2,2,g;1,1,7,2,b;4,4,2,3,o;7,1,2,2,o;3,6,0,2,o,h;0,10,0,3,y;4,8,2,4,p;4,0,4,2,c,h;2,6,0,2,b;3,8,6,3,r,h;7,10,6,3,c,G0;7,5,4,3,p,h;5,1,3,3,g;7,10,6,2,g,G0;4,6,4,2,y","q":"crrgggcyrryyybrbbccroooogoocoooooocyppppyyoppypyypbpbbcbcprrccrccccrcorcbgggpgggppgpgggpyyyrpy","k":"7,9;8,9;2,2;2,4;8,0","g":[[8,10,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,1,0,2,p;6,8,3,2,y;2,7,6,3,y;2,0,6,3,o;0,9,4,2,g;2,3,0,2,o,h;0,2,0,2,b,h;5,9,6,2,c;6,2,6,4,g;4,10,6,3,y;6,5,7,3,c,h;7,7,1,2,g;4,11,6,4,c;7,11,6,2,b,G0;3,7,4,2,p;7,0,2,2,r;7,11,6,3,p,G0;6,10,6,2,r","q":"yyyoyogogopppgpyoyobooyyobobbccyyyyyyyycggcccccccccccggbbbbggggggpccggpgccgrrccppprpprppgrrprr","k":"2,6;4,7;0,8;6,1;6,7","g":[[8,11,6]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"2,4,6,3,o;8,10,4,2,y;6,3,2,2,c;2,10,4,2,r;6,10,2,2,o;4,2,2,3,b;2,1,0,2,g;4,4,0,2,g;1,3,2,2,c,G0;2,2,2,2,p;7,9,2,2,p;1,9,7,2,y;6,7,0,2,c;0,2,0,3,o;3,7,0,2,y;1,3,2,2,r,G0;8,5,4,3,b;1,7,0,2,r","q":"oocoorccyyycorybrbboobggrogggcggcgbbppppopycyyppopccyryyccrycbooorybbbrrrooobrbr","k":"6,1;5,11;3,11;5,4;2,8;3,4","g":[[0,3,2]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"2,5,6,2,p;7,9,5,3,r;4,4,6,4,r;7,4,6,2,r,G0;3,3,6,4,b;8,8,4,4,c;4,8,2,3,y;1,0,6,2,g;1,10,4,2,c;4,0,6,3,g,h;0,7,4,3,c;4,3,0,3,p;7,4,6,3,y,G0;4,9,6,3,y,h;4,10,6,3,o;8,3,7,4,b;7,5,5,3,o,h;7,4,6,2,p,G0;2,2,7,2,b,h","q":"rrrrrrbrrrbrrpbrrpbbbbrbrrcccrcccbppccybryyrccccrggggcggggyycpcppcgcpccpcpyyyyyyoyobbbbbybgyyboybooooppoypopooobbbbbby","k":"8,0;8,6;2,11","g":[[8,4,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"4,0,6,3,r;6,9,2,3,b;5,10,4,2,b;7,11,2,2,y;4,5,3,3,p;8,1,0,2,y;8,5,0,2,o;8,8,0,3,o;5,2,0,3,c;1,9,7,2,g;4,3,2,4,y;0,1,4,2,b;4,8,4,4,c;2,11,2,2,r;6,1,4,2,g,G0;3,3,0,3,o;2,6,2,2,r;6,1,4,2,p,G0;2,8,0,2,g","q":"brrrbbbrbyyybbrybypyyypbporoopooccooboggpcocggcyypbyyybbyoccyycbccccrggccgyrcyroocoorpprooggppgrgrgr","k":"7,7;5,8;1,4","g":[[6,0,4]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"0,3,0,3,y;2,3,6,2,y,h;7,8,2,2,c;4,8,2,2,p;3,2,2,3,o;0,10,0,3,g,G0;5,9,2,3,r;6,4,0,2,y;2,5,4,2,r,h;7,0,3,2,g;5,5,4,3,o,h;5,4,7,2,p,h;4,6,0,2,b;0,10,0,2,b,G0;0,10,0,2,b,G0;3,1,7,2,r;0,7,0,2,c;6,7,0,2,p,h;2,10,0,3,c,h","q":"yyccppyycycoyogyggoyyopgopgygrrryryrrrorgoyoggogyopbboppbrpbrorbbrbbcprcrccpccbpbcpbcbcc","k":"1,2;3,10;4,10;3,4;7,10;7,11","g":[[0,11,0]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,11,6,2,g;7,7,2,2,c;5,4,2,3,o;3,9,4,2,p,h;2,7,4,4,p;6,10,6,2,c,h;6,5,2,3,r;6,1,7,2,b;4,7,4,3,r;0,7,4,2,r;0,4,4,3,y;0,1,4,2,o;5,5,6,3,g;8,10,4,2,o;8,1,7,2,y;4,1,6,4,p,h;1,0,2,4,g;5,3,7,2,b,h;5,9,0,4,c,h","q":"gccoppoppppgpcpopppooogcrpccprrrrrpbrbrgrrrrryrbyccybyryyggorogoggyyoooooggggppppgbbbgggppppypycgccgpcccccbgcc","k":"7,11;1,8;6,9;1,3"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"8,8,4,3,p;1,1,6,2,o;5,4,6,3,r;2,8,2,2,p;2,2,0,2,b;8,4,6,2,c;2,10,0,2,g,G0;5,7,0,2,b;5,10,2,3,r;1,3,0,2,b;0,8,2,2,c;7,3,6,3,c;0,6,4,2,r;2,10,0,2,g,G0;7,2,2,2,y;4,2,0,3,y;8,1,6,2,p;3,5,4,3,g;4,7,0,3,o","q":"ppopporrrrppbppporbbrpggbbbbgccocrbbrbbcrccrbcccrrrrcccgggrgcryycyppppyyyyggggoggooogooyyy","k":"3,10;6,11;1,11","g":[[2,11,0]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"7,9,2,2,r;7,1,1,2,o;4,8,4,2,c;1,2,0,3,c;4,3,4,2,g;5,1,0,2,p;6,4,2,2,y;6,9,4,3,g;0,10,4,2,y;2,9,7,2,b;0,3,0,3,r;3,11,6,2,r;4,1,7,2,p;3,4,0,3,p;1,6,4,2,g;2,5,4,2,b;7,3,0,2,b;8,7,0,3,y;5,3,0,2,o;3,6,0,2,o","q":"cccocrcccgogcccprppogpryyoryyyggrrryrrggggrbbbgrrryppbrgggppbbbpyppbpbgooyyybbooooyyoyopbp","k":"6,1;7,8;2,3;1,3;5,10;8,2"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,10,4,2,b;3,10,4,2,r;2,3,0,4,b;7,9,4,3,c;1,1,6,2,o;1,5,6,2,r;8,4,0,2,p;2,11,6,3,o;5,11,6,2,p;5,6,4,3,y;6,0,2,2,b;5,3,6,2,y;2,4,2,4,c;6,8,4,3,g;1,6,2,3,c,G0;1,9,7,2,g;4,8,4,3,o;5,1,4,2,g;1,6,2,3,r,G0;6,7,2,2,y","q":"brbcccbbcbbrrroocrrrrbbcooobbbbbopppopppppybbbbbycocycoycyyogcccgcccccgcgggggyoyygcggggooccyrryogrrryyoory","k":"6,5;1,10;0,7;7,1;8,5;1,2","g":[[0,6,2]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"7,7,2,2,y;7,1,0,2,y;7,5,2,2,p;3,2,6,4,c;0,8,4,4,c;6,10,4,2,g;8,8,4,3,r;7,3,0,2,g,h;3,1,0,2,b;3,7,0,4,b,h;2,11,6,2,c,h;2,3,5,3,g;2,7,0,3,o,h;0,1,1,2,b;4,9,4,2,p;3,10,0,2,o,G0;5,1,6,2,r,h;7,6,6,3,y,h;3,10,0,3,o,G0;3,10,0,2,p,G0","q":"ypcpycycypyccpccccggcgcrycgrygggcycccccbbbcgrrbrbcgbgcccbbbgbbrbgbbboooboggocppppbbrrooooyyooooyyyyrppoporop","k":"8,4;1,7;4,7;6,9;5,4;5,0","g":[[3,11,0]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"2,10,4,2,r;2,0,6,2,y;5,3,6,3,r;7,3,2,2,y;1,4,6,2,g;5,11,2,2,p;6,8,4,3,b,h;1,9,4,2,r;3,2,6,4,p;4,10,6,2,o,h;4,1,7,2,b;5,4,6,3,b,h;7,2,7,3,y;7,4,6,2,g,G0;7,8,2,2,g;7,4,6,2,o,G0;1,7,0,3,c,h;4,6,4,2,p,h;6,7,0,3,c,h;3,6,4,2,o","q":"rrrryrrrgyygggrprrpppbbypppbyyprbbyprpppprrbpybboyobbyyyboogbgbggbgggoyyccocbcgccppccocppbcocoocoo","k":"1,8;6,3;2,9;3,11;0,11;0,1","g":[[8,4,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"5,2,0,3,b;3,9,4,2,c;7,8,4,4,p;1,2,6,2,y;2,10,5,2,r;1,6,6,2,r;4,1,6,4,y;2,9,6,3,p;3,3,6,3,p;1,8,6,2,g;6,8,6,2,c,h;5,5,1,4,y;2,0,6,3,b;8,6,0,3,c,h;4,6,2,4,o,h;0,5,0,2,b,h;0,11,0,2,g;2,6,2,2,o;8,10,0,2,g,G0;8,10,0,2,o,G0","q":"ppypppyccbcbpcbbbppybyrypyrryyyrrpprpppyyyrprgppgppcpgccypgpcyycoyyocyocobbooyycccyyobybyggbboooggobboboogggobooog","k":"3,2;5,7;1,7;6,10;4,3;7,0","g":[[8,11,0]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,2,0,2,b;6,8,1,2,o;7,5,1,2,b;2,1,6,3,b;6,10,2,2,y;6,0,2,2,y;2,0,6,3,g;1,10,4,2,p;0,6,0,4,r;0,10,4,2,p;8,9,0,2,o;2,6,5,3,p;5,4,2,2,r;2,4,2,3,c;3,8,2,2,o;7,6,6,2,g;2,9,6,2,y;2,3,6,2,g;3,0,4,2,c;5,9,5,2,c;6,3,7,3,r","q":"bobbbbbbobbyoyyboggbbbbppgggpprryyrrpyrgrpoppropprypyprrcprorrrccccoggoooocggcycggcyyyggccrccrrrrpcr","k":"4,5;7,2;7,11;7,3;1,2"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"2,2,0,3,r;6,1,0,2,c;7,11,2,2,p;5,11,2,2,o,h;1,11,2,4,y;5,1,7,2,o;1,8,4,2,b;0,9,4,3,o;0,1,4,3,y,h;8,4,7,3,g;4,9,4,2,r,h;5,3,6,4,r;8,10,6,3,g;7,8,4,2,g;5,6,4,2,y,h;3,5,4,3,b;1,0,6,2,b;3,9,7,2,c;7,5,4,2,p;5,8,6,2,c;4,6,4,2,p","q":"cooppppryryyyyryyocccoobyooorrobooyobyoybryrrgggryyggrrryrrrroggggrrgrggrggbyybbbygyybgcbcpbpccppbbpbcppcccp","k":"4,2;3,1;7,0;1,4"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"4,11,2,3,y;0,3,0,4,g;4,7,4,3,o,Lg;7,2,0,3,r,Ly;1,11,6,2,p;3,2,2,2,b;2,1,2,3,g;5,0,2,2,r;0,6,1,4,y;2,7,0,2,p;7,4,6,2,o,G0;6,5,6,4,c;7,4,6,2,b,G0;8,8,7,2,c,Lp","q":"yggrroygyorgygggyoorgyrggobbbprpggggpbggrryypyprpyyyyroooooybcccbbyccccppcccccccyb","k":"2,11;7,6;2,8;8,6;1,0;7,10","g":[[8,4,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,3,0,2,g;4,3,2,2,g;3,9,6,4,b;8,9,6,2,c,h;4,7,4,2,c;4,4,4,3,b,h;0,6,2,4,p;7,10,2,2,r;8,7,4,2,o,Lr;0,3,2,3,r;1,11,7,2,p;1,0,4,3,y,h;6,10,4,2,o,Ly;5,2,2,3,y","q":"gggccggbcbbbbccccbgbbgbbbbcgbbppppbborrprprprppprrpropyroyyrypoyooopoyyyyyyy"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"7,3,2,2,c;7,8,3,2,p;4,8,2,2,b;5,9,3,3,y,Lb;2,1,6,3,g;3,0,6,4,y;0,9,4,3,o;0,8,2,3,b;5,1,2,4,g;3,10,4,2,g;7,0,6,3,o,G0;5,7,0,3,c,Lp;6,7,0,2,r;3,5,4,3,o;3,4,0,4,r;8,7,0,3,p;7,0,6,3,y,G0","q":"ccpbppyyyybpgyyyyyyyygyyccoobooggooyygbbggogggogggbbbbgoogoobcggroroooccoorrcgrgrrrppprrpcprrrrpgyyyyycy","k":"5,2;4,9;0,2","g":[[8,0,6]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"0,10,4,2,p;4,1,0,2,y;3,1,6,3,b;4,5,0,3,y,h;5,1,1,2,p;0,7,4,3,r,Lb;2,0,6,3,o;1,4,5,2,p;0,3,0,2,r,h;7,2,2,2,o;3,9,5,3,g;2,6,4,2,r,h;1,7,4,2,o,h;8,7,0,3,b;7,6,0,4,c,Lb;4,7,6,2,g,h;5,10,1,3,y,Lr;5,3,4,2,c,h","q":"ppppbyyybpbbbbrpyryryyroyorpooyyppprrrrooooopgoggrggoroprgoccobbccbcgcbcbggccgcycccryyyycryb","k":"4,10;8,11;1,6;6,5;3,6"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"2,6,6,2,p;8,3,0,2,o;3,4,7,4,p;3,1,6,2,y,Lo;6,11,2,3,g;4,3,2,2,b;2,5,6,3,y;7,5,6,2,b,G0;2,8,4,4,b,Lp;7,5,6,3,r,G0;5,10,7,3,o;8,8,4,3,c;5,1,0,2,c;3,11,2,2,p;7,2,7,2,g;5,8,0,3,r;1,8,6,2,r;7,5,6,2,g,G0","q":"oooyypppppgggpoggbgppbyppbbbyybyyyybbbprbbrprbrybbboobooobprobpccccpccppgcprrrcgrrrrrrrccggggrgg","k":"6,10;7,4;7,10","g":[[8,5,6]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"7,2,0,3,r;8,8,4,3,y;7,3,2,2,g;6,11,2,2,y;4,11,2,2,o,Lg;8,1,4,2,p,G0;1,10,5,2,g;4,4,2,3,b;8,1,4,2,p,G0;1,8,2,4,p,h;5,5,4,3,y,h;4,5,4,3,o,Lr;8,1,4,2,c,G0;2,9,4,3,b;4,1,4,3,r,h;1,6,4,2,o,h;3,5,4,2,c,h;5,3,2,2,g,h","q":"ryggggyrryoyryyyoyyyopporrggggbppbpbpyypyyyppppopooppbbbocpoppccybbocroobboopgggcrcbrgccrrrb","k":"2,4;3,1;3,11;3,9;2,0","g":[[8,0,4]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"3,1,0,2,c;5,2,2,2,b;5,4,0,2,g;6,9,6,3,r;1,4,0,2,g;7,8,2,2,o,Lc;6,4,2,3,r;1,8,2,2,g,Lr;0,10,4,2,p;5,10,6,3,b;8,11,6,4,y;4,6,4,2,p,Lr;5,5,4,3,r;0,0,4,3,c;3,5,4,3,c;4,4,7,2,o;6,7,0,3,b;8,0,4,2,y","q":"cccrrrbbgrrbcggggggborrrorrogppoppbbyrbgbyybyyggyybgrccrprcryyrcpppcyoccbbcrcobccrybbycbyyoo"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"6,8,2,3,c;5,6,2,3,g;1,5,6,2,o,Lg;2,1,0,2,p;8,9,4,3,g;7,0,2,2,y;5,4,6,2,o;6,1,2,2,g;4,9,4,3,c;2,11,7,3,r,Lp;3,1,2,3,c;3,8,0,4,o;1,8,2,2,b,G0;7,5,0,4,r;6,9,6,2,b;1,8,2,2,y,G0;4,3,0,2,b,Lo;0,3,2,3,p,Ly","q":"cogcpgoooppgggcgggyggcccpgyggoogycycocrcrrrcogcoooorcccooocoogrrrrrrbborrrbrrbbbycbybbypbppppbcbpy","k":"6,0;5,10;7,7;2,2;1,7;0,0","g":[[0,8,2]]},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"7,3,2,2,p;6,4,2,2,g;7,2,0,3,p;4,9,4,2,p;1,3,0,4,b;1,8,6,2,o;0,9,4,3,y;5,3,2,2,g,h;8,9,4,2,b,Ly;5,9,2,3,r,h;6,0,6,4,r,Lb;7,10,5,2,c;1,4,2,4,y,h;6,2,7,2,o;4,5,4,2,o;1,9,2,2,c;0,6,0,2,c;7,7,0,3,y,h;5,5,4,3,g","q":"ppppppbpggppbbgbpbbbboopbobyogybgygggrryryrppbrbbrrrccrrrrrcpycoooyyocyyoryorcoroyycyyyyccyyccggygggyygc","k":"2,1;3,10;3,1;8,1;8,8"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"1,2,6,2,y;7,8,4,2,o;7,3,3,2,g;6,2,2,3,r;0,5,0,3,c;3,11,6,4,g;7,5,4,3,b;3,7,2,2,r;4,1,0,2,r;6,3,6,3,p;0,8,0,2,o;1,1,2,3,c;6,0,2,3,c;2,5,7,2,p,Lb;4,6,0,3,o;4,10,0,2,b,G0;6,9,7,2,g;8,10,0,3,y,Lg;4,10,0,2,b,G0","q":"yyorgoggrryyrccrggocggggcgrbbbbggbcggocpbrrrrrrrcpccooooccrppppcbbcocpcpcpcooboopgogggyyyybbyybbbc","g":[[4,11,0]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"4,1,0,2,y;6,9,4,3,g;8,1,0,2,g;2,8,6,2,c;8,7,4,3,b;8,3,0,2,c,Lb;3,11,2,3,o;8,5,0,2,g;3,9,4,2,y;6,5,2,2,y;2,6,6,2,o;6,7,0,2,r;6,8,2,2,p;5,2,0,3,r,Lo;1,1,3,4,b;1,9,6,2,r,Lp;5,4,0,2,b;5,6,6,2,c;0,0,2,4,p","q":"yggggggggggcbbyccbybccoobbccgggyogycyoooyoryroyypropyrrryobbbrrbrbrrbbbrpbbbbpppppccrcppprbppbpc"},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"6,3,2,3,o;1,2,0,3,y;7,11,2,2,o,Ly;0,1,0,2,b;4,8,6,4,c;2,10,4,2,b;0,10,3,2,r;5,11,2,2,o;1,3,4,2,y;8,1,0,2,b;5,9,4,2,p;4,5,4,3,g;6,4,2,2,g,Lo;4,0,6,2,y;8,8,4,3,c;3,3,6,2,r;8,7,0,2,g;7,5,4,3,c;6,5,4,3,p,Lo","q":"yooyobooocoooobbcyycccbccbcycbbyooobrcrybbbrobppyyppgygyygyygcgggcrrcccrggrccggcpcggrcppccgppp","k":"5,1;3,11;7,8;6,2"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,6,4,2,o;5,3,6,3,c;7,10,4,2,b;2,5,6,2,r,Lc;1,6,6,2,g;4,1,6,4,p,Lo;7,0,2,2,r;1,2,6,2,p;6,5,2,3,y,Lo;3,9,4,3,y;6,9,4,2,c;1,10,3,2,c,Lg;8,4,0,2,g;7,3,0,3,o;3,8,6,4,p;2,4,6,2,g;0,11,0,2,b;7,9,0,4,b;5,11,6,2,y","q":"boooobcggcccrbbgpppprcrpprrrrpprppcgycpcpyyppcyycccggyyyoogcoyyyypopppppopppogggbbgcbbbbbbbbbbyyygbbpy","k":"1,0;3,7;5,1;6,0;5,7;5,10"},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"6,0,2,3,b;6,4,2,2,b;7,8,4,3,r;1,3,6,2,c;5,3,2,3,g;2,4,6,2,r,Lc;7,2,2,2,g;3,10,2,2,y;4,8,4,2,y,Lr;4,0,6,4,p;5,2,2,2,p,Lb;2,1,6,3,o;3,7,0,2,g;4,2,0,2,y;8,1,6,2,c;3,8,6,3,o,Lb;7,6,0,2,b;6,6,0,2,c;1,7,0,2,p;4,3,5,2,o","q":"bbbrrccrrbbrbbggggbbbrgggygcgrgyyrypprpypyyppprpppcpppogooyopyyyyccccobggoococooocbbocbpooppoopg","k":"0,9;6,9;5,9;2,2;8,11"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"7,11,2,2,b;5,2,2,4,p;3,2,2,2,r,Lb;3,11,2,4,y,h;1,3,0,2,o;0,2,0,3,r;6,8,4,3,b;7,10,2,2,b,Ly;1,11,2,2,c,G0;5,4,2,2,y;6,5,4,3,g;5,8,4,3,c,h;1,9,2,3,g,h;5,0,6,3,o,Lc;5,3,2,3,y;7,7,0,2,r,h;1,6,4,2,o;1,11,2,2,p,G0;3,7,0,3,g;0,5,4,3,p,h","q":"pbrypprppyrpypyypppybooobyoyyrbbbrybccbbbcrbrbbryyyrybcggcggcccgggcroyyyyoogcrroogggryoooogorypgpgpggppggppppp","k":"8,1;0,4;3,8","g":[[0,11,2]]},
+  {"w":9,"h":12,"s":4,"b":null,"c":"2,9,4,2,b;6,2,0,2,o;7,9,2,2,g;6,4,0,2,o;3,2,1,2,c;3,10,4,2,r;1,5,6,2,p,Lo;5,4,0,4,y;2,1,7,2,y;0,3,0,2,r;7,5,3,2,r;4,4,0,2,p;1,10,4,2,o;8,3,0,4,c;4,5,6,3,g;0,7,0,2,b;8,8,0,2,b;7,11,6,4,c,Lb;6,8,2,2,y;2,7,6,2,p","q":"bobbgooggboorccoocorrpcppyyyyyyyyygyrypyyyrrpproorccpcoocprbgbcggbggcrrcccgbbccrcppypbcpyccccbbyyccc","k":"1,4;0,10;0,8"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"6,3,2,2,y;3,1,6,4,y;3,9,2,4,b;0,6,4,3,g;7,10,4,2,r;8,2,0,3,b;4,0,2,3,g;0,3,0,2,p;2,10,6,2,p;4,11,2,3,r,h;3,10,2,4,c,Lp;4,2,0,2,o,h;2,11,6,2,c;6,2,2,2,p,h;1,4,2,4,o;7,8,0,2,y,h;1,2,2,3,o,Lg;2,6,4,4,b,h;5,5,4,2,c;5,3,6,2,g,h","q":"yyggbybyrygybbbbyyggybbybyyrryybbbggpbbpgppggpgpgrcccrcccrrrcbbrrcccccpoocpopopooopcoooyooyoopbbcyycbbbboogbccgooggobbbo"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"6,3,6,3,p;1,10,5,2,g;1,4,6,2,p,Lg;4,10,5,2,b;7,10,1,2,g;7,4,6,3,p,h;0,8,4,2,r,h;2,8,2,3,r;6,2,2,2,y,Lp;6,0,2,3,o;4,9,2,3,b,h;6,1,2,2,c;4,0,2,2,c;0,2,2,3,y;2,1,2,3,o;8,4,0,2,g,h;3,6,4,2,o,Lc;5,6,0,2,b,h;8,7,0,3,y,Lr;2,7,0,3,r,h","q":"gbbpbbppggggppgpppprprpprprpgyryryprpgoobrryrbcbbbccooboyycyoooocgoygggoocobbccyyoyobrorryyryyyrrb"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"1,0,6,2,b;6,8,2,2,g;4,0,6,3,y;7,6,2,2,g;5,6,2,2,p,h;6,1,0,2,b;1,7,6,2,y;1,6,6,2,r;7,1,2,2,b;3,4,7,4,o;8,5,0,2,o,h;1,9,0,2,p;0,11,0,3,c,Lb;7,9,6,4,c;6,10,6,3,c,h;3,8,6,2,p;4,4,2,2,r,h;5,3,2,3,o;7,11,0,2,r,Lc;4,5,4,3,y,h;1,11,2,3,g","q":"bgygggpppbbypbggggbbbbryybbbryyyoybooryyprcooooopccccpoooccccccccccpcccroppccprrrccoopoyoogyooorrryyrggggyyg"},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,2,0,2,p;2,2,6,3,r;5,4,0,4,o,Lp;0,9,4,2,g;5,9,6,2,b;4,3,0,3,p;1,10,4,2,r;5,7,2,4,g;7,11,1,2,o;2,0,6,2,b;5,11,6,4,g;8,8,5,3,b,Lo;2,8,6,3,o;3,3,0,4,y;8,3,4,4,y;5,5,2,3,c;7,0,4,4,y;5,8,6,2,c,Ly;3,6,3,2,c;0,3,2,2,p;1,6,0,3,r,Lo","q":"oooporogrgporrrrgbbgbopppprprrpbpggooogopggooogggggggbbgbgbobgooogoboygbgyybyyyrgbyyyyyyycccyycycgyybyyyycypccyyccyryrrrrrpyppcyyccc"},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"6,0,2,2,c;8,9,5,2,g;6,5,4,3,p;8,3,0,2,b;3,4,6,4,p,Lg;5,3,2,3,y;4,7,0,3,g;7,4,6,4,r,Lc;1,11,1,3,c,Lg;6,2,2,2,y;4,10,2,3,o;2,6,4,2,r;0,7,0,2,o,Lc;4,0,4,3,b","q":"cpcbbpgcggcpppbppyppppbpppggyryggrggyrpyrrrgrrccpcryyooyyoroycrccborrbbbobbooroo","mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"1,2,1,2,g;7,1,6,2,p,G0;7,1,6,3,r,G0;7,7,4,2,c;2,0,6,3,b;6,9,4,3,y;0,9,2,4,o,h;8,5,4,4,o;3,5,2,2,p,h;1,6,0,2,g,h;3,6,4,2,g,h;2,8,6,3,b;2,10,4,2,c;0,3,4,4,r;7,6,6,3,y","q":"ggpppprcccbbbbrggrbboryyoyyyooooorrocoooopoppopgyoobbgbgoboogcbgggcccobryryyrryyrrrrgrry","g":[[8,1,6]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"3,1,6,3,r;0,5,4,2,b;7,11,2,2,b;2,2,6,2,c;6,7,2,3,r;6,2,0,3,p;6,5,0,3,o,h;8,1,0,2,o;2,7,2,3,b;6,9,0,2,p;4,5,6,4,y,h;5,10,3,2,c;2,0,6,2,c;5,4,7,3,g,h;0,4,2,2,g,h;5,8,4,2,y;1,10,0,4,g,h","q":"rrbbcrrcbcbbrbbrrrpcopopporporoooooprbbbpbppbbbyyyyyyyyryoycgpcggcgggyyyyccggcgggggggggcggcg","k":"4,11;5,2;0,3;7,6;8,9;4,6","mq":1},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"1,9,4,3,c;6,8,2,3,b;1,1,0,2,r;8,2,4,3,y;6,0,2,3,c;5,10,4,2,r;5,3,2,2,b;7,9,4,3,p;1,8,6,2,o;2,3,2,2,p,h;4,2,0,2,o;3,4,6,3,g;2,11,2,3,y;3,8,4,3,g,h;4,7,0,2,p,h;0,6,4,2,o,h;2,5,4,2,b,h;7,4,6,3,y;6,6,0,2,g","q":"ccbycccbrybbycybccccyrycrrrbbbbbrpoprroppcppgpppgpygooogyyggyyyggpgggpooppooybyyyyoggbgggoybbo","mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"1,3,6,2,b;5,9,1,4,r;7,0,2,2,o;0,8,4,2,p;2,7,5,2,r;8,2,0,2,r;3,1,0,2,y;1,0,2,2,b,G0;5,3,6,4,c;8,4,0,2,p;1,0,2,2,o,G0;0,1,2,3,p;1,0,2,2,b,G0;2,5,0,2,g;4,2,2,4,g;3,9,6,2,y;1,10,4,2,y;5,7,7,2,c","q":"pooorrbbporrrrpprrrryrrryrrbbccbbcyyrrrcoooopccbpcccpppbpbpppcggpgggyygyyyyyyccccbgbgggggggb","k":"1,6;3,4;4,4;3,11;2,11;1,4","g":[[0,0,2]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"8,2,0,3,y;8,10,4,2,p;1,10,3,2,r;2,2,6,2,r;4,2,6,2,g;5,11,6,2,c,h;4,4,0,2,p;7,1,0,2,c;8,4,4,3,o,h;1,4,5,2,r;1,1,6,2,y,Lg;5,8,4,3,b,h;2,9,2,2,g,h;5,4,2,3,c;5,0,4,2,b,Lc;6,2,2,2,g,h;4,8,0,4,o;7,10,4,2,p","q":"yppppyrggrrrrrgyccyrrgccycyrocoooorpocpcprrbybbbbbyggccggccccyypgggbppobooopogobooopob","k":"1,3;7,6;0,7;2,5;0,8;8,3","mq":1},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"0,3,4,2,b;8,8,4,4,p;3,8,4,3,g;6,8,2,2,b;3,3,0,2,p;6,3,6,3,o,Lp;4,1,0,2,c;7,4,6,2,r,G0;1,7,0,2,y,h;2,9,6,2,c;0,1,1,2,y;6,0,6,2,y,Lc;7,4,6,2,c,G0;8,3,7,3,g;6,5,4,3,o,h;4,6,0,2,r;8,7,0,2,p,h;4,9,3,3,o","q":"bbpppggbpbpbppppbbgpboccooocpggoocyprrpprcycccyyryycyyyygggoyogoocogggcrrypcppproooooroo","g":[[8,4,6]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"5,10,4,2,o;7,11,2,2,g;3,0,6,4,r,Lg;1,8,4,4,o;7,9,4,2,g,h;2,9,2,3,y;3,8,6,2,y,h;8,3,0,4,p;7,8,2,2,r;8,6,4,2,y,Lg;7,5,4,2,b,Lp;2,4,0,4,c;6,7,0,3,g;0,4,0,4,r,h;7,1,6,4,p,h;0,10,0,2,b,G0;0,10,0,2,c,G0;0,5,4,2,c,h","q":"goooorrrggggyyogroroogrryyooogyyoopyyppppypppyoryyyryrrcccbccpprbbccgcrbgrrrpcgpgrpggrrrprrprpppbbppcbcccrccbccc","g":[[0,11,0]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"1,0,6,2,g;1,6,7,2,r;8,1,0,2,r;5,11,2,2,b;4,9,4,3,g;1,3,0,3,g,h;8,9,5,2,c;8,7,5,4,b;4,0,2,3,y;3,4,6,4,y;2,8,2,3,c,h;3,5,4,2,y,h;0,10,3,2,p;7,6,6,3,o,h;6,4,0,2,r;2,1,0,2,p;0,2,4,2,c,h;5,3,6,3,b,h;8,3,6,2,o;4,2,7,2,o","q":"rrrbrggbgrgggbggrgggccgggcggbrbbbbyybryyyyyyycbbybbcccyyyyyyyypppbccoyyrooppoppoprcccbcbbcbrbooroooooobo","mq":1},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"4,2,1,2,b;3,9,4,2,g;6,3,2,3,o;6,4,2,3,r,Lo;5,11,2,3,g;2,4,0,4,r;5,3,5,2,y;7,1,0,2,p;8,2,0,3,c;4,8,6,3,b;1,2,5,2,o;8,9,4,2,c;2,11,7,3,r;3,0,2,3,o;3,5,4,3,g;7,2,6,2,y,Lb;0,6,0,2,p;7,5,4,2,b,Lp;6,6,4,2,y,Lr","q":"ooogogbogrrrbbbrgggrgrryrggrrrryygrrppppccrccrbboobyobbbrorrroccrrgocggggogcopppycooyycbbypoybbyyy","k":"1,0;7,8;5,9;0,1;1,4","mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"1,11,6,2,y;5,1,1,2,b;0,8,4,2,g,h;2,3,0,4,y;2,8,0,4,r;1,7,6,2,g;1,6,6,2,p;7,7,6,3,b;5,11,6,4,c,h;4,6,2,3,r;1,0,5,2,p;0,4,0,2,o,Lg;1,4,0,3,o;6,9,3,3,o,Lr;5,5,2,3,c;8,7,4,2,p,h;8,2,4,3,c,Lr;5,2,2,2,g,h;5,9,0,2,r","q":"bbyyygyybbrrrrrrrrygyyyrggyyyggppypybbbrggbppppprbcrrbooccrccooooooororcopccoccccococcpccccgcopcocrrrgggpr","k":"1,9;3,2;6,3","mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"0,8,3,2,y;4,2,0,3,r;1,0,6,2,o;0,5,0,3,o,h;3,4,6,2,r,h;7,0,6,2,b,G0;8,1,6,4,y,h;4,4,2,3,r;3,5,6,2,g;5,9,4,3,y;6,7,3,3,b;7,3,1,2,p;6,5,2,2,c;7,0,6,3,b,G0;4,10,7,4,p;7,10,6,2,c;2,11,6,3,g;2,2,4,2,p;7,0,6,2,o,G0;4,7,2,2,g","q":"yrorrrroooooooryoobbyyryrryrrrygggyyyrrryyyrgbybbyypyybbppcbbbycbbbybppbcpcgccbpppccoooogppppgggggpgppppgg","g":[[8,0,6]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"7,9,2,2,p;8,3,0,4,b;3,11,6,3,p;1,3,0,4,p;1,9,3,2,c;5,2,6,4,o;2,4,6,2,c;7,4,6,4,g;6,3,2,2,b;4,1,2,3,y;3,1,6,2,c;3,7,0,2,o;5,7,0,2,g;5,11,2,3,y;4,10,0,3,r,G0;8,5,4,3,g;2,7,0,2,b;4,10,0,2,r,G0;6,8,4,3,o","q":"pbpppppbbbpccppccpppccooppbboboppcoopbbcpbggpbbpyyggggobyybggcyccyogcoogoyyorgrrrrrygyogygbbggbbrorrrgoogooggooy","k":"5,9;7,2;8,4;0,9;3,0;0,3","g":[[4,11,0]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"7,9,4,3,p;3,10,4,2,r;6,1,0,2,o;1,7,6,2,g;5,2,0,3,o;2,0,6,3,r;4,6,2,3,p;3,1,4,3,b;7,5,2,2,g;8,9,4,2,y;5,11,2,2,c;6,7,2,2,g;5,4,4,2,y;6,2,4,3,b;4,10,4,2,b;1,10,2,2,p;8,0,4,3,c;1,2,2,2,o,G0;2,7,4,3,c;1,2,2,2,y,G0","q":"ogorprrpggrooproproogrppoorpbbbrpbpbppogbggyygpryccccgybbbbybbbgbbbgycccycppypcpooccycccygcyycoo","k":"7,3;1,4;0,10","g":[[0,2,2]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"5,0,2,4,g;4,1,0,2,r;6,3,2,2,b;5,9,4,3,y;2,10,6,2,p;2,2,0,3,g;6,11,1,3,g;4,4,2,4,r;6,1,2,3,r;5,2,6,2,c,h;1,4,7,2,o;3,3,6,2,o,h;1,0,6,2,b;2,8,6,3,y;4,11,0,4,b,h;8,8,6,4,p;5,6,4,2,o;2,9,2,2,c,h;4,7,0,3,p;3,6,4,2,c;6,6,4,2,y","q":"rgrrygggggggbbgyyyybbppppyggrrrrrrrgggggrcrrrrooooorrrgggocrccrbyyyyoygggbbbbbppppppbbbybpobpppccpccpopcocbbpccpoyyyybop","mq":1},
+  {"w":9,"h":12,"s":4,"b":[5,3,1],"c":"1,8,6,2,y;6,2,2,2,p;2,1,0,2,c;0,2,0,2,o;6,4,2,2,o;4,8,4,4,r;0,4,0,2,g;7,11,6,3,o;7,1,6,2,g,G0;5,8,2,2,c;7,1,6,2,g,G0;3,4,7,3,b;2,10,6,2,y;1,6,4,2,r;7,1,6,3,p,G0;5,4,6,2,c;0,5,4,2,y;8,5,4,3,b;2,6,0,2,b,Lg;3,7,0,3,p,Lc","q":"ypcoppccpyooyyorrrrrrrocooooooggrrgooogggccgcgcyyygbryrbpppppgggrcrcccpyybbbbybbbbbbpprpbpybbppb","k":"8,10;5,0;0,9;4,0","g":[[8,1,6]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"1,3,6,2,o;2,9,6,2,y;8,2,0,3,p;6,10,4,2,p;3,8,6,3,y;2,7,6,3,r;2,10,6,3,b;7,1,0,2,c;2,0,6,3,g;7,11,1,2,g;5,5,5,2,y;7,7,2,2,p;7,3,4,2,b;1,2,0,2,o;3,9,3,2,c;2,11,2,2,r;4,0,2,2,r;3,2,7,2,g;3,5,0,3,o;6,8,5,2,c","q":"ooyyypoyppopyyyrprrrpprppbbbbbyyrccbggpgyggggyyypcgybbppggboooccbcpcrrorgcggoorooocrcorcgcrr","k":"8,6;8,4;0,4;6,1;1,6;5,10","mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"6,2,0,3,p;6,3,2,2,c;8,7,4,2,o;2,5,1,2,p;1,4,6,2,y;1,10,6,2,g;2,3,0,3,g;1,11,6,2,y,Lp;8,0,4,3,c;3,10,4,2,c;0,3,1,2,r,Lg;5,11,6,2,o;4,6,4,4,b;5,1,0,2,y;4,1,4,2,b,G0;7,9,7,2,r;7,4,4,3,g;1,7,2,2,r;4,1,4,2,b,G0;0,9,0,2,p","q":"pppppppoyyypooccoppcgggggygccygggccccgcccoyrrcryooocbybbbybrrbbbbyrrybggbybggggrrpbbpbbpbbprrr","k":"5,8;6,6;1,9","g":[[4,0,4]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":[5,3,-1],"c":"7,3,2,2,c;1,8,6,2,o;1,11,6,2,b;8,9,4,3,y;4,10,6,2,b;7,10,6,3,o,h;0,4,0,3,y;3,4,2,3,r,Lo;3,8,2,4,g;5,1,0,2,g;3,9,6,4,r;4,3,2,3,o,Lc;3,2,0,2,p;6,2,2,3,p;1,1,0,2,p;7,1,6,2,b,G0;6,6,0,2,y,Lb;7,1,6,2,c,G0;0,7,0,3,c,h;3,7,0,2,g,h;2,5,4,2,r,h","q":"yoyyycbyyobbbbocoooyycobycrrbbryrrogrggggggygggygoooprrpporrrrogrorgrgpopppppopppppbbcrycyycycrrcbbcccrrggggcc","g":[[8,1,6]],"mq":1},
+  {"w":9,"h":12,"s":4,"b":null,"c":"0,4,0,2,o;1,4,0,3,y;7,4,0,3,b;0,7,0,2,y,h;4,3,2,3,b,h;1,11,2,3,p,G0;8,1,0,2,y;3,10,6,2,p;2,6,6,2,c,h;1,11,2,3,o,G0;6,8,2,3,r;4,4,6,3,r,h;1,11,2,3,o,G0;5,0,2,2,g;4,8,6,3,p;2,9,6,3,g;8,4,4,3,g,h;2,2,4,2,c;3,2,0,2,c;4,2,0,3,b;4,5,2,4,r,h","q":"yoybyoyyybbybbbbpoppoppyybyypbppbccccbooyybprryprrrooorggrroropoorgpppgoppggoorcgggggcccggbggcgrbrbrbccrrrrrrbrrcb","k":"5,9;6,7;7,10","g":[[0,11,2]],"mq":1}
 ];
 
 // ---- i18n.js ----
@@ -784,6 +1195,20 @@ const STR = {
     endlessRecord: 'Endless record: {n}',
     carLook: 'Car look', classic: 'Classic', badges: 'Badges', badgePictures: 'Badge pictures',
     badgeHelp: 'Choose a picture for each colour. It is shown as a round badge on the cars and stays on this phone only.',
+    tip81: 'Mystery cars! A grey car shows its colour as soon as its way out is clear.',
+    tip101: 'Garages! When the space in front is free, the next car rolls out. The number shows how many are left.',
+    tip121: 'Cones! Nothing can drive through them.',
+    tip141: 'Locked cars! A chained car is freed when a car of the padlock\'s colour leaves the lot.',
+    tip161: 'Mystery passengers! Only the first five people show their colour.',
+    mysteryCars: 'Mystery cars', garagesLabel: 'Garages', conesLabel: 'Cones', lockedCars: 'Locked cars', mysteryPassengers: 'Mystery passengers',
+    customLevel: 'Custom level', customLabel: 'Custom #{n}', lotSize: 'Lot size', carsLabel: 'Cars', coloursLabel: 'Colours',
+    carSizes: 'Car sizes (seats)', diagonalCars: 'Diagonal cars', some: 'Some', many: 'Many', conveyorLabel: 'Conveyor',
+    spotsLabel: 'Parking spots', queueMix: 'Queue', grouped: 'Grouped', mixed: 'Mixed', wild: 'Wild',
+    difficultyLabel: 'Difficulty', easy: 'Easy', medium: 'Medium', hard: 'Hard', brutal: 'Brutal',
+    scenery: 'Scenery', random: 'Random', scene_sea: 'Beach', scene_trees: 'Park', scene_harbour: 'Harbour', scene_snow: 'Snow', scene_city: 'City', scene_desert: 'Desert',
+    levelCode: 'Level code', newCode: 'New code', seedHelp: 'Same settings + same code = same level', buildPlay: 'Build & play',
+    fitHint: 'about {n} fit', newLevel: 'New level', changeSettings: 'Change settings',
+    customFewer: 'Only {n} cars fitted in this lot', customFailed: 'Could not build a level with these settings. Try fewer cars or a bigger lot.',
     badgeStyle: 'Badge style', whiteDisc: 'White disc', pictureOnly: 'Picture only',
     choose: 'Choose', remove: 'Remove', badgeSaveFailed: 'Could not save the picture (storage full)',
     col_r: 'Red', col_o: 'Orange', col_y: 'Yellow', col_g: 'Green', col_c: 'Cyan', col_b: 'Blue', col_p: 'Purple',
@@ -823,6 +1248,20 @@ const STR = {
     endlessRecord: 'Begalinio rekordas: {n}',
     carLook: 'Automobilių išvaizda', classic: 'Klasikinė', badges: 'Ženkliukai', badgePictures: 'Ženkliukų paveikslėliai',
     badgeHelp: 'Pasirinkite paveikslėlį kiekvienai spalvai. Jis rodomas kaip apvalus ženkliukas ant automobilių ir lieka tik šiame telefone.',
+    tip81: 'Paslaptingi automobiliai! Pilkas automobilis parodo savo spalvą, kai tik jo kelias tampa laisvas.',
+    tip101: 'Garažai! Kai priekyje atsilaisvina vieta, išvažiuoja kitas automobilis. Skaičius rodo, kiek jų liko.',
+    tip121: 'Kūgiai! Pro juos niekas negali pravažiuoti.',
+    tip141: 'Užrakinti automobiliai! Grandinėmis surakintas automobilis atlaisvinamas, kai iš aikštelės išvažiuoja spynos spalvos automobilis.',
+    tip161: 'Paslaptingi keleiviai! Spalvą rodo tik pirmi penki žmonės eilėje.',
+    mysteryCars: 'Paslaptingi automobiliai', garagesLabel: 'Garažai', conesLabel: 'Kūgiai', lockedCars: 'Užrakinti automobiliai', mysteryPassengers: 'Paslaptingi keleiviai',
+    customLevel: 'Savas lygis', customLabel: 'Savas #{n}', lotSize: 'Aikštelės dydis', carsLabel: 'Automobiliai', coloursLabel: 'Spalvos',
+    carSizes: 'Automobilių dydžiai (vietos)', diagonalCars: 'Įstrižai važiuojantys', some: 'Keli', many: 'Daug', conveyorLabel: 'Konvejeris',
+    spotsLabel: 'Stovėjimo vietos', queueMix: 'Eilė', grouped: 'Sugrupuota', mixed: 'Maišyta', wild: 'Chaosas',
+    difficultyLabel: 'Sunkumas', easy: 'Lengva', medium: 'Vidutinė', hard: 'Sunki', brutal: 'Labai sunki',
+    scenery: 'Aplinka', random: 'Atsitiktinė', scene_sea: 'Paplūdimys', scene_trees: 'Parkas', scene_harbour: 'Uostas', scene_snow: 'Sniegas', scene_city: 'Miestas', scene_desert: 'Dykuma',
+    levelCode: 'Lygio kodas', newCode: 'Naujas kodas', seedHelp: 'Tie patys nustatymai + tas pats kodas = tas pats lygis', buildPlay: 'Kurti ir žaisti',
+    fitHint: 'telpa apie {n}', newLevel: 'Naujas lygis', changeSettings: 'Keisti nustatymus',
+    customFewer: 'Tilpo automobilių: {n}', customFailed: 'Nepavyko sukurti lygio su šiais nustatymais. Pabandykite mažiau automobilių arba didesnę aikštelę.',
     badgeStyle: 'Ženkliuko stilius', whiteDisc: 'Baltas skritulys', pictureOnly: 'Tik paveikslėlis',
     choose: 'Pasirinkti', remove: 'Pašalinti', badgeSaveFailed: 'Nepavyko išsaugoti paveikslėlio (atmintis pilna)',
     col_r: 'Raudona', col_o: 'Oranžinė', col_y: 'Geltona', col_g: 'Žalia', col_c: 'Žydra', col_b: 'Mėlyna', col_p: 'Violetinė',
@@ -964,6 +1403,7 @@ const PALETTE = {
   c: { base: '#2ac6d8', light: '#8cf0f8', dark: '#12889c', side: '#0d6676' },
   b: { base: '#2f78ea', light: '#7fb0fa', dark: '#1a47a3', side: '#12347c' },
   p: { base: '#b04fd8', light: '#d796f2', dark: '#6e2696', side: '#521a70' },
+  m: { base: '#8f959e', light: '#c4c9d0', dark: '#5b6069', side: '#464a52' }, // mystery: colour not known yet
 };
 
 function rrect(ctx, x, y, w, h, r) {
@@ -1196,6 +1636,11 @@ function personSprite(h, colorKey) {
   ctx.beginPath(); ctx.arc(0, -h * 0.79, h * 0.16, 0, Math.PI * 2);
   ctx.fillStyle = hg; ctx.fill();
   ctx.lineWidth = Math.max(1, h * 0.025); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.stroke();
+  if (colorKey === 'm') {
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `900 ${Math.round(h * 0.32)}px system-ui, sans-serif`;
+    ctx.fillText('?', 0, -h * 0.44);
+  }
   s = { img: cv, ox: fx, oy: fy };
   cache.set(key, s);
   return s;
@@ -1233,6 +1678,52 @@ function badgeDisc(colorKey, img, sizePx, ver, style = 'disc') {
   return c;
 }
 
+function conePath(ctx, baseY, tipY, rB, rT) {
+  ctx.beginPath();
+  ctx.moveTo(-rT, tipY);
+  ctx.lineTo(-rB, baseY);
+  ctx.ellipse(0, baseY, rB, rB * 0.38, 0, Math.PI, 0, true);
+  ctx.lineTo(rT, tipY);
+  ctx.ellipse(0, tipY, rT, rT * 0.5, 0, 0, Math.PI, true);
+  ctx.closePath();
+}
+
+/** Chunky toy traffic cone: fat body, dark outline, wide white band and a glossy streak. */
+function coneSprite(cs, scale = 1) {
+  const key = `cone${Math.round(cs * scale)}`;
+  let s = cache.get(key);
+  if (s) return s;
+  const S = cs * scale;
+  const cv = makeCanvas(S * 1.1, S * 1.3);
+  const ctx = cv.getContext('2d');
+  const ox = cv.width / 2, oy = cv.height * 0.62; // cell centre inside the image
+  ctx.translate(ox, oy);
+  const ink = '#3a1a08', lw = Math.max(2, 0.045 * S);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  // rounded base with thickness
+  const bw = 0.72 * S;
+  rrect(ctx, -bw / 2, -bw * 0.3 + 0.1 * S, bw, bw * 0.7, 0.2 * S); ctx.fillStyle = '#9a3608'; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = ink; ctx.stroke();
+  rrect(ctx, -bw / 2, -bw * 0.3, bw, bw * 0.7, 0.2 * S); ctx.fillStyle = '#ff7a2e'; ctx.fill(); ctx.stroke();
+  // fat cone body
+  const baseY = 0.1 * S, tipY = -0.44 * S, rB = 0.29 * S, rT = 0.085 * S;
+  const body = () => conePath(ctx, baseY, tipY, rB, rT);
+  const cg = ctx.createLinearGradient(-rB, 0, rB, 0);
+  cg.addColorStop(0, '#ff8d45'); cg.addColorStop(0.35, '#ffb27a'); cg.addColorStop(1, '#e2560f');
+  body(); ctx.fillStyle = cg; ctx.fill();
+  ctx.save(); body(); ctx.clip();
+  const wg = ctx.createLinearGradient(-rB, 0, rB, 0);
+  wg.addColorStop(0, '#c9ced6'); wg.addColorStop(0.3, '#ffffff'); wg.addColorStop(1, '#a7adb6');
+  const b0 = tipY + (baseY - tipY) * 0.34, b1 = tipY + (baseY - tipY) * 0.62;
+  ctx.fillStyle = wg; ctx.fillRect(-rB, b0, rB * 2, b1 - b0);
+  ctx.restore();
+  body(); ctx.lineWidth = lw; ctx.strokeStyle = ink; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = lw * 0.9;
+  ctx.beginPath(); ctx.moveTo(-rT * 0.9, tipY + 0.06 * S); ctx.lineTo(-rB * 0.55, baseY - 0.1 * S); ctx.stroke();
+  s = { img: cv, ox, oy };
+  cache.set(key, s);
+  return s;
+}
+
 function clearSpriteCache() { cache.clear(); }
 
 // ---- render.js ----
@@ -1247,7 +1738,10 @@ const THEMES = [
   { from: 46, top: 'city', g0: '#3b4a6b', g1: '#26304a', speck: ['rgba(255,255,255,0.05)', 'rgba(0,0,0,0.12)'], lot: '#4d5d80', lotEdge: 'rgba(255,255,255,0.18)', dot: 'rgba(255,255,255,0.12)', road: '#1d2333', curb: '#5d6a88', lane: 'rgba(255,255,255,0.12)', body: '#26304a' },
   { from: 61, top: 'desert', g0: '#f6b77a', g1: '#d9814a', speck: ['rgba(140,60,20,0.16)', 'rgba(255,230,190,0.3)'], lot: '#e9a466', lotEdge: 'rgba(120,50,15,0.35)', dot: 'rgba(120,50,15,0.16)', road: '#7a6f6a', curb: '#f3dcc4', lane: 'rgba(255,240,220,0.3)', body: '#d9814a' },
 ];
-function themeFor(level) { let th = THEMES[0]; for (const x of THEMES) if (level >= x.from) th = x; return th; }
+function themeFor(level) {
+  if (level > 80) return THEMES[Math.floor((level - 81) / 20) % THEMES.length]; // obstacle stages tour the scenes again
+  let th = THEMES[0]; for (const x of THEMES) if (level >= x.from) th = x; return th;
+}
 
 const ROAD = 1.05; // road width around the lot, in cells (fits a car)
 const BAYS = 7;
@@ -1323,10 +1817,14 @@ class Renderer {
     this.vis = {
       cars: st.cars.map(c => ({
         i: c.i, len: c.len, seats: c.seats, color: c.color, dir: c.dir, x: c.x, y: c.y, band: c.band,
-        mode: c.where === 'lot' ? 'lot' : c.where === 'spot' ? 'spot' : 'gone',
+        mode: c.where === 'lot' ? 'lot' : c.where === 'spot' ? 'spot' : c.where === 'garage' ? 'garage' : 'gone',
         spot: -1, filled: [], sx: 0, off: null,
+        hidden: !!c.hidden, locked: c.lock && !(st.keys || []).includes(c.lock) ? c.lock : null, flip: 1, unlockT: -1e9,
       })),
       queue: st.queue.slice(st.qi),
+      cones: (st.cones || []).slice(),
+      garages: (st.garages || []).map(G => ({ x: G.x, y: G.y, dir: G.dir, next: G.queue.map(i => st.cars[i].color) })),
+      mq: !!st.mq,
       spots: st.spots.length,
       qOff: 0, beltPhase: 0, spotFlash: -1e9, sortFlash: -1e9, unlockFlash: -1e9, unlockBay: -1,
     };
@@ -1545,6 +2043,34 @@ class Renderer {
         setTimeout(() => sfx('leave'), 120);
         return 0.05;
       }
+      case 'reveal': {
+        for (const id of e.cars) {
+          const c = V.cars[id];
+          this.anim(0.32, p => { c.flip = Math.abs(1 - 2 * p); if (p >= 0.5) c.hidden = false; }, () => { c.flip = 1; c.hidden = false; });
+        }
+        sfx('click');
+        return 0.12;
+      }
+      case 'unlock': {
+        for (const id of e.cars) { const c = V.cars[id]; c.lastLock = c.locked; c.locked = null; c.unlockT = this.now; }
+        sfx('booster');
+        return 0.05;
+      }
+      case 'spawn': {
+        const G = V.garages[e.garage];
+        if (G) G.next.shift();
+        vc.x = e.x; vc.y = e.y; vc.dir = e.dir; vc.mode = 'lot'; vc.sx = 0;
+        const [dx, dy] = DIRS[e.dir]; const n = Math.hypot(dx, dy);
+        const off = { x: 0, y: 0 }; vc.off = off;
+        const dist = (vc.len) * L.cs;
+        this.anim(0.4, p => { const q = 1 - easeOut(p); off.x = -dx / n * dist * q; off.y = -dy / n * dist * q; }, () => { if (vc.off === off) vc.off = null; });
+        return 0.1;
+      }
+      case 'locked': {
+        sfx('refuse'); vibrate(15);
+        vc.wiggleT = this.now;
+        return 0;
+      }
       case 'bump': {
         sfx('bump'); vibrate(25);
         const amp = Math.min(0.12 + 0.18 * e.dist, 0.5) * L.cs;
@@ -1684,6 +2210,7 @@ class Renderer {
     ctx.strokeStyle = th.lotEdge; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = th.dot;
     for (let x = 1; x < this.grid.w; x++) for (let y = 1; y < this.grid.h; y++) { ctx.beginPath(); ctx.arc(L.lotX + x * L.cs, L.lotY + y * L.cs, 1.3, 0, Math.PI * 2); ctx.fill(); }
+
     // parking bays
     for (let i = 0; i < BAYS; i++) {
       const b = this.bayRect(i);
@@ -1729,6 +2256,11 @@ class Renderer {
     }
     if (this.band) { ctx.save(); ctx.beginPath(); ctx.rect(L.lotX, 0, L.lotW, this.cssH); ctx.clip(); }
     for (const { vc, p } of poses) this.drawShadow(vc, p.x, p.y, p.ang, L.cs, 1, 0);
+    const cones = (V.cones || []).map(k => ({ cone: true, p: { x: L.lotX + (k % this.grid.w + 0.5) * L.cs, y: L.lotY + (Math.floor(k / this.grid.w) + 0.5) * L.cs } }));
+    for (const c of cones) {
+      ctx.fillStyle = 'rgba(70,40,0,0.28)';
+      ctx.beginPath(); ctx.ellipse(c.p.x + L.cs * 0.14, c.p.y + L.cs * 0.2, L.cs * 0.36, L.cs * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+    }
     if (this.liftMode) {
       const a = 0.35 + 0.25 * Math.sin(now / 180);
       for (const { vc, p } of poses) {
@@ -1739,9 +2271,13 @@ class Renderer {
         ctx.restore();
       }
     }
-    poses.sort((a, b) => a.p.y - b.p.y);
-    for (const { vc, p } of poses) this.drawCar(vc, p.x, p.y, p.ang, L.cs, 1, 'lot');
+    const items = [...poses, ...cones].sort((a, b) => a.p.y - b.p.y);
+    for (const it of items) {
+      if (it.cone) { const sp = coneSprite(L.cs, this.dpr), d = this.dpr; ctx.drawImage(sp.img, it.p.x - sp.ox / d, it.p.y - sp.oy / d, sp.img.width / d, sp.img.height / d); }
+      else this.drawCar(it.vc, it.p.x, it.p.y, it.p.ang, L.cs, 1, 'lot');
+    }
     if (this.band) ctx.restore();
+    for (const G of V.garages) this.drawGarage(ctx, G);
     // parked cars
     for (const vc of V.cars) if (vc.mode === 'spot') {
       const p = this.spotPose(vc, vc.spot);
@@ -1834,18 +2370,23 @@ class Renderer {
 
   drawCar(vc, x, y, ang, base, k, variant) {
     const ctx = this.ctx, d = this.dpr;
+    const col = vc.hidden ? 'm' : vc.color;
+    const fx = vc.flip == null ? 1 : vc.flip; // flips sideways when a mystery car shows its colour
     // thickness: the body's side tone stacked below the top
-    const side = sideSprite(base, vc.len, vc.color, d);
+    const side = sideSprite(base, vc.len, col, d);
     const e = base * 0.13 * k;
     for (const f of [1, 0.66, 0.33]) {
-      ctx.save(); ctx.translate(x, y + e * f); ctx.rotate(ang); ctx.scale(k, k);
+      ctx.save(); ctx.translate(x, y + e * f); ctx.rotate(ang); ctx.scale(k * fx, k);
       ctx.drawImage(side.img, -side.ox / d, -side.oy / d, side.img.width / d, side.img.height / d);
       ctx.restore();
     }
-    const badge = this.badgeFor(vc.color);
-    const sp = carSprite(base, vc.len, vc.color, vc.seats, d, badge && variant === 'lot' ? 'lotb' : variant);
-    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(k, k);
+    // the front of the roof shows one marker (badge, ?, or padlock); the arrow then uses the back half
+    const badge = vc.hidden || vc.locked ? null : this.badgeFor(vc.color);
+    const marker = variant === 'lot' && (badge || vc.hidden || vc.locked);
+    const sp = carSprite(base, vc.len, col, vc.seats, d, marker ? 'lotb' : variant);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(k * fx, k);
     ctx.drawImage(sp.img, -sp.ox / d, -sp.oy / d, sp.img.width / d, sp.img.height / d);
+    if (vc.locked && variant === 'lot') drawChains(ctx, base, vc.len);
     if (variant === 'spot') {
       const r = seatRadius(base);
       for (let s = 0; s < vc.filled.length; s++) if (vc.filled[s]) {
@@ -1868,6 +2409,90 @@ class Renderer {
       ctx.drawImage(disc, wx - r * k, wy - r * k, r * 2 * k, r * 2 * k);
       ctx.restore();
     }
+    const frontY = carDims(base, vc.len).L * -0.5 + 0.3 * base;
+    if (vc.hidden && variant === 'lot') {
+      // question mark at the front, upright
+      const ly = frontY;
+      const qx = x - ly * Math.sin(ang) * k, qy = y + ly * Math.cos(ang) * k;
+      ctx.save();
+      ctx.font = `900 ${Math.round(base * 0.5 * k)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = base * 0.08; ctx.strokeStyle = 'rgba(30,35,45,0.8)'; ctx.strokeText('?', qx, qy);
+      ctx.fillStyle = '#ffffff'; ctx.fillText('?', qx, qy);
+      ctx.restore();
+    }
+    const ut = (this.now - (vc.unlockT || -1e9)) / 450;
+    if (variant === 'lot' && (vc.locked || ut < 1)) {
+      const s = base * 0.36 * k * (vc.locked ? 1 : 1 + ut * 0.8);
+      const px = x - frontY * Math.sin(ang) * k, py = y + frontY * Math.cos(ang) * k;
+      ctx.save();
+      ctx.globalAlpha = vc.locked ? 1 : 1 - ut;
+      drawPadlock(ctx, px, py - (vc.locked ? 0 : ut * base * 0.6), s, vc.locked || vc.lastLock || 'r', vc.wiggleT && this.now - vc.wiggleT < 350 ? Math.sin((this.now - vc.wiggleT) / 25) * 0.35 : 0);
+      ctx.restore();
+    }
+  }
+
+  drawGarage(ctx, G) {
+    const L = this.L, cs = L.cs;
+    const cx = L.lotX + (G.x + 0.5) * cs, cy = L.lotY + (G.y + 0.5) * cs;
+    const [dx, dy] = DIRS[G.dir];
+    const S = cs * 1.02, lift = cs * 0.14, thick = cs * 0.26, r = cs * 0.12;
+    const x0 = cx - S / 2, y0 = cy - S / 2 - lift; // roof sits a little higher: the garage is taller than a car
+    ctx.save();
+    // shadow and the block's front face (screen-down, like the cars' thickness)
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; rrect(ctx, x0 + cs * 0.1, y0 + thick + cs * 0.06, S, S, r); ctx.fill();
+    ctx.fillStyle = '#353c49'; rrect(ctx, x0, y0 + thick, S, S, r); ctx.fill();
+    const fg = ctx.createLinearGradient(0, y0 + S - r, 0, y0 + S + thick);
+    fg.addColorStop(0, '#4a5363'); fg.addColorStop(1, '#2a303b');
+    ctx.fillStyle = fg; ctx.fillRect(x0 + r * 0.4, y0 + S - r, S - r * 0.8, thick + r * 0.6);
+    // roof
+    const rg = ctx.createLinearGradient(x0, y0, x0 + S, y0 + S);
+    rg.addColorStop(0, '#8693a8'); rg.addColorStop(1, '#5c6779');
+    ctx.fillStyle = rg; rrect(ctx, x0, y0, S, S, r); ctx.fill();
+    // hazard border around the roof, like the conveyor's edges
+    const bw = cs * 0.13;
+    ctx.save();
+    rrect(ctx, x0, y0, S, S, r); rrect(ctx, x0 + bw, y0 + bw, S - 2 * bw, S - 2 * bw, r * 0.5);
+    ctx.clip('evenodd');
+    ctx.fillStyle = '#f2c230'; ctx.fillRect(x0, y0, S, S);
+    ctx.fillStyle = '#26282c';
+    for (let k = -S; k < S * 2; k += cs * 0.22) { ctx.beginPath(); ctx.moveTo(x0 + k, y0 + S); ctx.lineTo(x0 + k + S, y0); ctx.lineTo(x0 + k + S + cs * 0.1, y0); ctx.lineTo(x0 + k + cs * 0.1, y0 + S); ctx.fill(); }
+    ctx.restore();
+    ctx.lineWidth = Math.max(1.5, cs * 0.04); ctx.strokeStyle = 'rgba(20,22,28,0.7)'; rrect(ctx, x0, y0, S, S, r); ctx.stroke();
+    // corrugated roof panel inside the border
+    ctx.save(); rrect(ctx, x0 + bw, y0 + bw, S - 2 * bw, S - 2 * bw, r * 0.5); ctx.clip();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1.5;
+    for (let k = 1; k < 5; k++) { const t = k / 5; ctx.beginPath(); if (dx) { ctx.moveTo(x0 + S * t, y0); ctx.lineTo(x0 + S * t, y0 + S); } else { ctx.moveTo(x0, y0 + S * t); ctx.lineTo(x0 + S, y0 + S * t); } ctx.stroke(); }
+    ctx.restore();
+    // door facing the viewer: a dark doorway cut into the front wall, shutter rolled up at the top
+    if (G.dir === 4) {
+      const ow = S * 0.74, oxl = cx - ow / 2, top = y0 + S - cs * 0.17, oh = thick + cs * 0.17;
+      ctx.fillStyle = '#f2c230'; rrect(ctx, oxl - cs * 0.05, top - cs * 0.05, ow + cs * 0.1, oh + cs * 0.05, cs * 0.08); ctx.fill();
+      const og = ctx.createLinearGradient(0, top, 0, top + oh);
+      og.addColorStop(0, '#040506'); og.addColorStop(0.7, '#15181e'); og.addColorStop(1, '#2c323c');
+      ctx.fillStyle = og; rrect(ctx, oxl, top, ow, oh, cs * 0.06); ctx.fill();
+      ctx.fillStyle = '#d7dbe2'; ctx.fillRect(oxl + cs * 0.02, top, ow - cs * 0.04, cs * 0.035);
+      ctx.fillStyle = '#9aa1ab'; ctx.fillRect(oxl + cs * 0.02, top + cs * 0.035, ow - cs * 0.04, cs * 0.025);
+    }
+    // striped roller door on the side that faces the lot
+    if (G.dir !== 4) {
+    ctx.save();
+    ctx.translate(cx, cy - lift); ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
+    ctx.fillStyle = '#1d2027'; rrect(ctx, -S * 0.36, -S / 2 - cs * 0.06, S * 0.72, cs * 0.22, cs * 0.05); ctx.fill();
+    ctx.fillStyle = '#d7dbe2';
+    for (let k = 0; k < 3; k++) ctx.fillRect(-S * 0.32, -S / 2 - cs * 0.03 + k * cs * 0.055, S * 0.64, cs * 0.03);
+    ctx.restore();
+    }
+    ctx.restore();
+    // cars left inside, and the colour of the next one, drawn upright on the roof
+    const n = G.next.length;
+    if (n) {
+      ctx.fillStyle = PAL[G.next[0]].base; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(cx, cy - lift, cs * 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.font = `900 ${Math.round(cs * 0.3)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.strokeText(String(n), cx, cy - lift + 1); ctx.fillText(String(n), cx, cy - lift + 1);
+    }
   }
 
   drawQueue(ctx, now) {
@@ -1876,7 +2501,7 @@ class Renderer {
     const sf = (now - V.sortFlash) / 500;
     for (let i = n - 1; i >= 0; i--) {
       const p = this.queuePos(i + V.qOff);
-      const sp = personSprite(L.persH * this.dpr, V.queue[i]);
+      const sp = personSprite(L.persH * this.dpr, V.mq && i >= 5 ? 'm' : V.queue[i]);
       const bob = i === 0 ? Math.sin(now / 200) * 1.2 : 0;
       const jump = sf < 1 && i < 12 ? -Math.sin(sf * Math.PI) * 6 : 0;
       ctx.drawImage(sp.img, p.x - sp.ox / this.dpr, p.y - sp.oy / this.dpr + bob + jump, sp.img.width / this.dpr, sp.img.height / this.dpr);
@@ -1965,6 +2590,58 @@ function drawScenery(ctx, kind, W, h, rnd) {
   ctx.restore();
 }
 
+const PAL = {
+  r: '#ee4a3f', o: '#f78f24', y: '#f8cf2a', g: '#3fb84c', c: '#2ac6d8', b: '#2f78ea', p: '#b04fd8',
+};
+for (const k in PAL) PAL[k] = { base: PAL[k] };
+
+/** Traffic cone seen from above. */
+function drawCone(ctx, x, y, cs) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x + cs * 0.05, y + cs * 0.1, cs * 0.34, cs * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e2561d'; rrect(ctx, x - cs * 0.36, y - cs * 0.36, cs * 0.72, cs * 0.72, cs * 0.12); ctx.fill();
+  const g = ctx.createRadialGradient(x - cs * 0.08, y - cs * 0.1, cs * 0.02, x, y, cs * 0.3);
+  g.addColorStop(0, '#ffb27a'); g.addColorStop(1, '#f2661f');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, cs * 0.28, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = cs * 0.08; ctx.beginPath(); ctx.arc(x, y, cs * 0.17, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#ff8a3d'; ctx.beginPath(); ctx.arc(x, y, cs * 0.08, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+/** Two chains across a car, in the car's own coordinates. */
+function drawChains(ctx, cs, len) {
+  const { W, L } = carDims(cs, len);
+  const links = (x0, y0, x1, y1) => {
+    const n = Math.max(4, Math.round(Math.hypot(x1 - x0, y1 - y0) / (cs * 0.13)));
+    const a = Math.atan2(y1 - y0, x1 - x0);
+    for (let k = 0; k <= n; k++) {
+      const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a + (k % 2 ? Math.PI / 2 : 0));
+      ctx.beginPath(); ctx.ellipse(0, 0, cs * 0.075, cs * 0.045, 0, 0, Math.PI * 2);
+      ctx.lineWidth = cs * 0.04; ctx.strokeStyle = '#2b2f36'; ctx.stroke();
+      ctx.lineWidth = cs * 0.022; ctx.strokeStyle = '#c9ced6'; ctx.stroke();
+      ctx.restore();
+    }
+  };
+  // one chain wrapped across the bonnet, under the padlock
+  const y = -L / 2 + cs * 0.3;
+  links(-W / 2 - cs * 0.04, y, W / 2 + cs * 0.04, y);
+}
+
+/** Padlock in the key colour, upright. */
+function drawPadlock(ctx, x, y, s, colorKey, tilt) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(tilt || 0);
+  ctx.lineWidth = s * 0.22; ctx.strokeStyle = '#d9dde3';
+  ctx.beginPath(); ctx.arc(0, -s * 0.18, s * 0.36, Math.PI, 0); ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; rrect(ctx, -s * 0.58, -s * 0.16, s * 1.16, s * 0.98, s * 0.2); ctx.fill();
+  ctx.fillStyle = (PAL[colorKey] || PAL.r).base; rrect(ctx, -s * 0.56, -s * 0.22, s * 1.12, s * 0.94, s * 0.2); ctx.fill();
+  ctx.lineWidth = Math.max(1, s * 0.08); ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  ctx.fillStyle = 'rgba(20,20,30,0.75)'; ctx.beginPath(); ctx.arc(0, s * 0.14, s * 0.13, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(-s * 0.05, s * 0.16, s * 0.1, s * 0.24);
+  ctx.restore();
+}
+
 function drawLock(ctx, x, y, s) {
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -1998,7 +2675,7 @@ const BOOSTERS = {
 const MAX_SPOTS = 7;
 const ENDLESS_AFTER = 30; // endless opens once this main level is finished
 const WASTED_COST = 10;
-const TIPS = { 1: 'tip1', 2: 'tip2', 3: 'tip3', 4: 'tip4', 11: 'tip11', 20: 'tip20' };
+const TIPS = { 1: 'tip1', 2: 'tip2', 3: 'tip3', 4: 'tip4', 11: 'tip11', 20: 'tip20', 81: 'tip81', 101: 'tip101', 121: 'tip121', 141: 'tip141', 161: 'tip161' };
 const INTROS = { 5: ['spot', 'rescue'], 15: ['lift'], 25: ['sort'] };
 
 const ICON = {
@@ -2041,7 +2718,13 @@ class App {
   constructor() {
     this.renderer = new Renderer($('#game'));
     this.renderer.onEnd = kind => this.onEnd(kind);
-    this.renderer.onBeltTick = () => (this.st && this.st.status === 'play' ? shiftBand(this.st) : []);
+    this.renderer.onBeltTick = () => {
+      if (!this.st || this.st.status !== 'play') return [];
+      const moved = shiftBand(this.st);
+      const ev = revealFree(this.st);
+      if (ev.length) setTimeout(() => this.renderer.play(ev), 0);
+      return moved;
+    };
     this.badges = loadBadges();
     this.renderer.setBadges(this.badges);
     this.renderer.skin = save.settings.skin || 'classic';
@@ -2088,6 +2771,7 @@ class App {
     this.screen = name;
     $('#home').classList.toggle('hidden', name !== 'home');
     $('#levels').classList.toggle('hidden', name !== 'levels');
+    $('#custom').classList.toggle('hidden', name !== 'custom');
     $('#hud').classList.toggle('hidden', name !== 'game');
     $('#boosterBar').classList.toggle('hidden', name !== 'game');
     $('#game').classList.toggle('dim', name !== 'game');
@@ -2106,11 +2790,13 @@ class App {
       <div class="homeBtns">
         <button class="btn big primary" id="hPlay">${esc(t('playLevel', { n: next }))}</button>
         <button class="btn" id="hLevels">${esc(t('levels'))}</button>
+        <button class="btn" id="hCustom">${esc(t('customLevel'))}</button>
         <button class="btn" id="hEndless">${esc(this.endlessOpen() ? t('endlessPlay', { n: save.endless.next }) : t('endless'))}</button>
       </div>
       <div class="homeStats"><span class="starIco">${STAR}</span> ${tot.stars} / ${LEVELS.length * 3} &nbsp;·&nbsp; ${esc(t('totalScore'))}: ${tot.score.toLocaleString(getLang() === 'lt' ? 'lt-LT' : 'en-GB')}</div>`;
     $('#hPlay').onclick = () => { sfx('click'); this.startLevel(next); };
     $('#hLevels').onclick = () => { sfx('click'); this.showLevels(); };
+    $('#hCustom').onclick = () => { sfx('click'); this.showCustom(); };
     $('#hEndless').onclick = () => {
       sfx('click');
       if (this.endlessOpen()) this.startEndless(save.endless.next);
@@ -2148,25 +2834,31 @@ class App {
 
   endlessOpen() { return save.unlocked > ENDLESS_AFTER || !!save.finishedAll; }
 
-  /** Endless levels are built from a fixed seed per number, in a background worker when possible. */
-  getEndless(k) {
-    this.endlessCache = this.endlessCache || new Map();
-    if (this.endlessCache.has(k)) return this.endlessCache.get(k);
-    const job = new Promise(resolve => {
-      const viaThread = () => setTimeout(() => resolve(generateEndless(k)), 20);
+  /** Run the level generator in a background worker (made from the bundled code), or here if workers fail. */
+  genJob(msg) {
+    const local = () => (msg.kind === 'custom' ? generateCustom(msg.o) : generateEndless(msg.k));
+    return new Promise(resolve => {
       try {
         if (!this.worker) {
           // @ts-ignore WORKER_SRC is added by the build
           const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
           this.worker = new Worker(url);
-          this.workerJobs = new Map();
-          this.worker.onmessage = e => { const f = this.workerJobs.get(e.data.k); if (f) { this.workerJobs.delete(e.data.k); f(e.data.lv); } };
-          this.worker.onerror = () => { this.worker = null; for (const [kk, f] of this.workerJobs) f(generateEndless(kk)); this.workerJobs.clear(); };
+          this.workerJobs = new Map(); this.jobId = 0;
+          this.worker.onmessage = e => { const j = this.workerJobs.get(e.data.id); if (j) { this.workerJobs.delete(e.data.id); j.resolve(e.data.res); } };
+          this.worker.onerror = () => { this.worker = null; for (const j of this.workerJobs.values()) setTimeout(() => j.resolve(j.local()), 20); this.workerJobs.clear(); };
         }
-        this.workerJobs.set(k, resolve);
-        this.worker.postMessage({ k });
-      } catch (e) { this.worker = null; viaThread(); }
+        const id = ++this.jobId;
+        this.workerJobs.set(id, { resolve, local });
+        this.worker.postMessage({ ...msg, id });
+      } catch (e) { this.worker = null; setTimeout(() => resolve(local()), 20); }
     });
+  }
+
+  /** Endless levels are built from a fixed seed per number. */
+  getEndless(k) {
+    this.endlessCache = this.endlessCache || new Map();
+    if (this.endlessCache.has(k)) return this.endlessCache.get(k);
+    const job = this.genJob({ kind: 'endless', k });
     this.endlessCache.set(k, job);
     if (this.endlessCache.size > 6) this.endlessCache.delete(this.endlessCache.keys().next().value);
     return job;
@@ -2185,15 +2877,111 @@ class App {
     });
   }
 
-  playAgain() { if (this.mode === 'endless') this.startEndless(this.levelNum); else this.startLevel(this.levelNum); }
+  playAgain() {
+    if (this.mode === 'endless') this.startEndless(this.levelNum);
+    else if (this.mode === 'custom') this.startCustom(this.customOpts);
+    else this.startLevel(this.levelNum);
+  }
+
+  // ---------- custom levels ----------
+  customDefaults() {
+    return { size: 'm', cars: 12, colours: 4, sizes: [4, 6, 10], diag: 0, conveyor: false, mystery: 0, garages: 0, cones: 0, locks: 0, mq: false, spots: 4, mix: 1, difficulty: 1, scenery: 'random', seed: 1 + Math.floor(Math.random() * 99999) };
+  }
+
+  showCustom() {
+    this.pushEntry();
+    this.setScreen('custom');
+    const o = save.custom = { ...this.customDefaults(), ...(save.custom || {}) };
+    persist();
+    const seg = (key, opts) => `<div class="seg wrap">${opts.map(([v, l]) => `<button data-key="${key}" data-v="${v}" class="${String(o[key]) === String(v) ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+    const step = (key, min, max) => `<div class="stepper" data-key="${key}" data-min="${min}" data-max="${max}"><button data-d="-1">−</button><b>${o[key]}</b><button data-d="1">+</button></div>`;
+    const row = (label, ctrl, note = '') => `<div class="cRow"><div class="cLbl">${esc(label)}${note ? `<small>${note}</small>` : ''}</div>${ctrl}</div>`;
+    const [w, h] = CUSTOM_SIZES[o.size];
+    const fit = Math.round(w * h / 3.6);
+    $('#custom').innerHTML = `
+      <div class="lvHead"><button class="iconbtn light" id="cuBack" aria-label="${esc(t('back'))}">${svg('back')}</button><h2>${esc(t('customLevel'))}</h2></div>
+      <div class="cCard">
+        ${row(t('lotSize'), seg('size', Object.entries(CUSTOM_SIZES).map(([k, [a, b]]) => [k, `${a}×${b}`])))}
+        ${row(t('carsLabel'), step('cars', 3, 30), esc(t('fitHint', { n: fit })))}
+        ${row(t('coloursLabel'), step('colours', 2, 7))}
+        ${row(t('carSizes'), `<div class="seg wrap">${[4, 6, 10].map(v => `<button data-size="${v}" class="${o.sizes.includes(v) ? 'on' : ''}">${v}</button>`).join('')}</div>`)}
+        ${row(t('diagonalCars'), seg('diag', [[0, t('off')], [1, t('some')], [2, t('many')]]))}
+        ${row(t('conveyorLabel'), seg('conveyor', [[false, t('off')], [true, t('on')]]))}
+        ${row(t('mysteryCars'), seg('mystery', [[0, t('off')], [1, t('some')], [2, t('many')]]))}
+        ${row(t('garagesLabel'), seg('garages', [[0, t('off')], [1, '1'], [2, '2']]))}
+        ${row(t('conesLabel'), step('cones', 0, 8))}
+        ${row(t('lockedCars'), step('locks', 0, 4))}
+        ${row(t('mysteryPassengers'), seg('mq', [[false, t('off')], [true, t('on')]]))}
+        ${row(t('spotsLabel'), step('spots', 2, 7))}
+        ${row(t('queueMix'), seg('mix', [[0, t('grouped')], [1, t('mixed')], [2, t('wild')]]))}
+        ${row(t('difficultyLabel'), seg('difficulty', [[0, t('easy')], [1, t('medium')], [2, t('hard')], [3, t('brutal')]]))}
+        ${row(t('scenery'), seg('scenery', [['random', t('random')], ...THEMES.map((th, i) => [i, t('scene_' + th.top)])]))}
+        ${row(t('levelCode'), `<div class="seedBox"><input id="cuSeed" type="number" inputmode="numeric" min="1" max="99999" value="${o.seed}"><button class="btn sm" id="cuDice" aria-label="${esc(t('newCode'))}">🎲</button></div>`, esc(t('seedHelp')))}
+      </div>
+      <button class="btn big primary" id="cuGo">${esc(t('buildPlay'))}</button>`;
+    const C = $('#custom');
+    C.querySelectorAll('.seg button[data-key]').forEach(b => {
+      b.onclick = () => {
+        let v = b.dataset.v;
+        if (v === 'true') v = true; else if (v === 'false') v = false; else if (b.dataset.key !== 'size' && v !== 'random') v = +v;
+        o[b.dataset.key] = v; persist(); sfx('click');
+        if (b.dataset.key === 'size') return this.showCustomKeepEntry();
+        b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+      };
+    });
+    C.querySelectorAll('[data-size]').forEach(b => {
+      b.onclick = () => {
+        const v = +b.dataset.size;
+        const has = o.sizes.includes(v);
+        if (has && o.sizes.length === 1) return; // keep at least one size
+        o.sizes = has ? o.sizes.filter(x => x !== v) : [...o.sizes, v].sort((a, c) => a - c);
+        persist(); sfx('click');
+        b.classList.toggle('on', !has);
+      };
+    });
+    C.querySelectorAll('.stepper').forEach(sp => {
+      sp.querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          const k = sp.dataset.key;
+          o[k] = Math.max(+sp.dataset.min, Math.min(+sp.dataset.max, o[k] + +b.dataset.d));
+          sp.querySelector('b').textContent = o[k]; persist(); sfx('click');
+        };
+      });
+    });
+    const seedIn = /** @type {HTMLInputElement} */ ($('#cuSeed'));
+    seedIn.onchange = () => { o.seed = Math.max(1, Math.min(99999, Math.round(+seedIn.value) || 1)); seedIn.value = String(o.seed); persist(); };
+    $('#cuDice').onclick = () => { o.seed = 1 + Math.floor(Math.random() * 99999); seedIn.value = String(o.seed); persist(); sfx('click'); };
+    $('#cuBack').onclick = () => { sfx('click'); this.showHome(); };
+    $('#cuGo').onclick = () => { sfx('click'); seedIn.onchange(null); this.startCustom({ ...o }); };
+  }
+  showCustomKeepEntry() { const y = $('#custom').scrollTop; this.showCustom(); $('#custom').scrollTop = y; }
+
+  startCustom(o) {
+    this.closeModal(true);
+    this.customOpts = { ...o, sizes: o.sizes.slice() };
+    let shown = false;
+    const timer = setTimeout(() => { shown = true; this.toast(t('building'), true); }, 150);
+    this.genJob({ kind: 'custom', o: this.customOpts }).then(res => {
+      clearTimeout(timer);
+      if (shown) $('#toast').classList.add('hidden');
+      if (!res) { this.modal({ title: t('customLevel'), body: `<p>${esc(t('customFailed'))}</p>`, buttons: [{ label: t('ok'), cls: 'primary' }] }); return; }
+      this.startGame(res.lv, 'custom', o.seed);
+      if (res.cars < o.cars) this.toast(t('customFewer', { n: res.cars }));
+    });
+  }
 
   startGame(lv, mode, n) {
     this.closeModal(true);
     this.pushEntry();
     this.mode = mode;
     this.levelNum = n;
-    this.unlockLevel = mode === 'endless' ? 999 : n;
-    const themeLevel = mode === 'endless' ? THEMES[Math.floor((n - 1) / 10) % THEMES.length].from : n;
+    this.unlockLevel = mode === 'main' ? n : 999;
+    let themeLevel = n;
+    if (mode === 'endless') themeLevel = THEMES[Math.floor((n - 1) / 10) % THEMES.length].from;
+    if (mode === 'custom') {
+      const sc = this.customOpts.scenery;
+      themeLevel = THEMES[sc === 'random' ? n % THEMES.length : +sc].from;
+    }
     this.lv = lv;
     this.st = createState(this.lv);
     this.history = [];
@@ -2207,7 +2995,7 @@ class App {
     this.themeLevel = themeLevel;
     this.relayout();
     this.renderer.start();
-    if (mode === 'endless') { this.hideTip(false); return; }
+    if (mode !== 'main') { this.hideTip(false); return; }
     const tip = TIPS[n];
     if (tip && !save.seen[tip]) this.showTip(t(tip)); else this.hideTip(false);
     const intro = INTROS[n];
@@ -2343,7 +3131,28 @@ class App {
     this.showLose();
   }
 
-  levelLabel() { return this.mode === 'endless' ? t('endlessLevel', { n: this.levelNum }) : t('level', { n: this.levelNum }); }
+  levelLabel() {
+    if (this.mode === 'endless') return t('endlessLevel', { n: this.levelNum });
+    if (this.mode === 'custom') return t('customLabel', { n: this.levelNum });
+    return t('level', { n: this.levelNum });
+  }
+
+  finishCustom() {
+    const score = this.score(), stars = this.stars();
+    sfx('win'); vibrate([30, 60, 30]);
+    this.modal({
+      title: t('levelComplete'), cls: 'win', closable: false,
+      body: `<div class="bigStars">${[0, 1, 2].map(i => `<i class="${i < stars ? 'on' : ''}" style="animation-delay:${0.15 + i * 0.18}s">${STAR}</i>`).join('')}</div>
+        <div class="bigScore">${score}</div>
+        <div class="bestLine">${esc(t('levelCode'))}: ${this.customOpts.seed}</div>`,
+      buttons: [
+        { label: t('newLevel'), cls: 'primary', fn: () => { const o = save.custom; o.seed = 1 + Math.floor(Math.random() * 99999); persist(); this.startCustom({ ...this.customOpts, seed: o.seed }); } },
+        { label: t('replay'), fn: () => this.playAgain() },
+        { label: t('changeSettings'), fn: () => this.showCustom() },
+        { label: t('home'), fn: () => this.showHome() },
+      ],
+    });
+  }
 
   finishEndless() {
     const k = this.levelNum, score = this.score(), stars = this.stars();
@@ -2370,6 +3179,7 @@ class App {
 
   finishWin() {
     if (this.mode === 'endless') return this.finishEndless();
+    if (this.mode === 'custom') return this.finishCustom();
     const n = this.levelNum;
     const score = this.score(), stars = this.stars();
     const prev = save.best[n];
@@ -2410,7 +3220,8 @@ class App {
     if (canRescue) buttons.push({ label: `${t('rescueName')} −${BOOSTERS.rescue.cost}`, cls: 'primary', fn: () => { this.used.rescue++; this.renderer.play(addSpot(this.st)); this.refreshHud(); } });
     if (this.history.length) buttons.push({ label: `${t('undoName')} −${BOOSTERS.undo.cost}`, cls: canRescue ? '' : 'primary', fn: () => this.doUndo() });
     buttons.push({ label: t('retry'), cls: buttons.length ? '' : 'primary', fn: () => this.playAgain() });
-    buttons.push(this.mode === 'endless' ? { label: t('home'), fn: () => this.showHome() } : { label: t('levels'), fn: () => this.showLevels() });
+    buttons.push(this.mode === 'custom' ? { label: t('changeSettings'), fn: () => this.showCustom() }
+      : this.mode === 'endless' ? { label: t('home'), fn: () => this.showHome() } : { label: t('levels'), fn: () => this.showLevels() });
     this.modal({ title: t('stuck'), cls: 'lose', closable: false, body: `<p>${esc(full ? t('stuckBody') : t('gridlock'))}</p>`, buttons });
   }
 
@@ -2423,7 +3234,7 @@ class App {
         { label: t('resume'), cls: 'primary' },
         { label: t('restart'), fn: () => this.playAgain() },
         { label: t('settings'), fn: () => setTimeout(() => this.openSettings(), 0) },
-        { label: t('levels'), fn: () => this.showLevels() },
+        this.mode === 'custom' ? { label: t('changeSettings'), fn: () => this.showCustom() } : { label: t('levels'), fn: () => this.showLevels() },
         { label: t('home'), fn: () => this.showHome() },
       ],
     });
@@ -2516,6 +3327,7 @@ class App {
     this.closeModal(true);
     if (this.screen === 'home') this.showHome(true);
     else if (this.screen === 'levels') this.showLevels();
+    else if (this.screen === 'custom') this.showCustomKeepEntry();
     else this.refreshHud();
     this.openSettings();
   }
