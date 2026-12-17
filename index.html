@@ -181,6 +181,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .ltSegs .seg{border:2px solid rgba(34,48,74,.25);background:rgba(255,255,255,.7);border-radius:14px;padding:6px 10px;font-weight:800;font-size:13px;color:#22304a}
 .ltSegs .seg.on{background:#2fa6d9;border-color:#2fa6d9;color:#fff}
 .ltWords{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;font-weight:900;font-size:20px;margin-bottom:6px}
+.ltPic{width:1.25em;height:1.25em;vertical-align:-0.25em}
 </style>
 </head>
 <body>
@@ -2194,7 +2195,7 @@ const STR = {
 
     // strings:pattern
     rhythmName: 'Pattern queue', rhythmPlay: 'Pattern queue · {n}', rhythmLevel: 'Queue {n}', mixType_rhythm: 'Pattern queue', progRhythm: 'Pattern queue',
-    rhythmTip: 'People walk up by themselves in a colour pattern. Bring the next car out before they get to the front!',
+    rhythmTip: 'People come in a colour pattern. The car at the front takes its colour and leaves when the colour changes, so line up the car that comes next!',
     rhythmSpeed: 'Walking', rhythm_slow: 'Slow', rhythm_normal: 'Normal', rhythm_fast: 'Fast',
 
     // strings:mix
@@ -2283,7 +2284,7 @@ const STR = {
 
     // strings:pattern
     rhythmName: 'Raštų eilė', rhythmPlay: 'Raštų eilė · {n}', rhythmLevel: 'Eilė {n}', mixType_rhythm: 'Raštų eilė', progRhythm: 'Raštų eilė',
-    rhythmTip: 'Žmonės ateina patys, spalvų raštu. Atvaryk kitą automobilį, kol jie dar neatėjo į priekį!',
+    rhythmTip: 'Žmonės ateina spalvų raštu. Priekinis automobilis paima savo spalvos žmones ir išvažiuoja, kai spalva pasikeičia, todėl už jo pastatyk tą, kuris bus kitas!',
     rhythmSpeed: 'Ėjimas', rhythm_slow: 'Lėtai', rhythm_normal: 'Įprastai', rhythm_fast: 'Greitai',
 
     // strings:mix
@@ -3545,14 +3546,22 @@ class Renderer {
     if (this.kids && this.kids.layoutTop) this.kids.layoutTop(this, L, W, H); // a kids mode may reshape the strip above the road
     // lot with a road around it; the side and bottom road may run off screen
     const gw = this.grid.w, gh = this.grid.h;
-    const avail = H - this.bottomInset - (L.spotsY + L.spotsH) - 2;
-    L.cs = Math.max(12, Math.floor(Math.min((W - 4) / (gw + 1.1 * ROAD), avail / (gh + 1.5 * ROAD))));
+    // cars keep their size when they drive into a bay: the bays are sized to the lot's cars, and the lot is sized
+    // to the room left under the bays, so settle the two together
+    const maxLen = Math.max(2, ...this.vis.cars.map(c => c.len));
+    const K = this.kids || {};
+    const bayH = cs => { if (K.bayHeight) K.bayHeight(this, L, cs, maxLen); else L.spotsH = (maxLen - 0.4) * cs + 24; };
+    const widthCs = () => (K.bayWidthCs ? K.bayWidthCs(this, L) : (L.slotW - 12) / 0.62);
+    const lotCs = () => Math.min((W - 4) / (gw + 1.1 * ROAD), (H - this.bottomInset - (L.spotsY + L.spotsH) - 2) / (gh + 1.5 * ROAD));
+    let cs = 40;
+    for (let it = 0; it < 6; it++) { bayH(cs); cs = Math.max(12, Math.floor(Math.min(lotCs(), widthCs()))); }
+    bayH(cs);
+    L.cs = Math.max(12, Math.min(cs, Math.floor(lotCs())));
     L.rw = ROAD * L.cs;
     L.lotW = gw * L.cs; L.lotH = gh * L.cs;
     L.lotX = Math.round((W - L.lotW) / 2);
     L.lotY = Math.round(L.spotsY + L.spotsH + L.rw);
-    const maxLen = Math.max(2, ...this.vis.cars.map(c => c.len));
-    L.spotCs = Math.min(L.cs * 1.6, (L.spotsH - 18) / (maxLen - 0.4), (L.slotW - 12) / 0.62);
+    L.spotCs = L.cs; // same size in the bays as in the lot
     if (this.kids && this.kids.layoutDone) this.kids.layoutDone(this, L);
     this.L = L;
     this.buildStatic();
@@ -3591,6 +3600,8 @@ class Renderer {
     const { L } = carDims(this.L.spotCs, vc.len);
     return { x: b.x + b.w / 2, y: b.y + b.h - 6 - L / 2, ang: 0 };
   }
+  /** Extra places a kids mode holds queue member i back by (Pattern queue: the front person walking up). */
+  qShift(i) { return this.kids && this.kids.queueShift ? this.kids.queueShift(i) : 0; }
   /** Point along the queue line; s may be fractional while the line shuffles forward. */
   queuePos(s) {
     const L = this.L, n = L.qPerRow;
@@ -3731,7 +3742,7 @@ class Renderer {
         return this.kids && this.kids.exitGap != null ? Math.min(dur, this.kids.exitGap) : dur; // a kids mode may let cars follow each other closely
       }
       case 'board': {
-        const from = this.queuePos(0);
+        const from = this.queuePos(this.qShift(0));
         V.queue.shift();
         V.qOff += 1;
         this.flyers.push({ car: e.car, seat: e.seat, color: e.color, t0: this.now, dur: 220 / this.speedK(), fx: from.x, fy: from.y - L.persH * 0.78 });
@@ -4035,7 +4046,7 @@ class Renderer {
     // parked cars
     for (const vc of V.cars) if (vc.mode === 'spot') {
       const p = this.spotPose(vc, vc.spot);
-      if (vc.rattle) p.x += vc.rattle.x;
+      if (vc.rattle) { p.x += vc.rattle.x; p.y += vc.rattle.y || 0; }
       this.drawShadow(vc, p.x, p.y, 0, L.spotCs, 1, 0);
       this.drawCar(vc, p.x, p.y, 0, L.spotCs, 1, 'spot');
     }
@@ -4394,14 +4405,14 @@ class Renderer {
     const n = Math.min(V.queue.length, L.qMax);
     const sf = (now - V.sortFlash) / 500;
     for (let i = n - 1; i >= 0; i--) {
-      const p = this.queuePos(i + V.qOff);
+      const p = this.queuePos(i + V.qOff + this.qShift(i));
       const sp = personSprite(L.persH * this.dpr, V.mq && i >= V.mq ? 'm' : V.queue[i]);
       const bob = i === 0 ? Math.sin(now / 200) * 1.2 : 0;
       const jump = sf < 1 && i < 12 ? -Math.sin(sf * Math.PI) * 6 : 0;
       ctx.drawImage(sp.img, p.x - sp.ox / this.dpr, p.y - sp.oy / this.dpr + bob + jump + this.angryHop(i, now), sp.img.width / this.dpr, sp.img.height / this.dpr);
     }
     this.updateAngry(n, now);
-    for (const a of this.angry) if (a.i < n && now >= a.t0) { const p = this.queuePos(a.i + V.qOff); (a.kind === 'think' ? drawThinkFace : drawAngryFace)(ctx, p.x, p.y - L.persH * 0.95 + (a.kind === 'think' ? 0 : this.angryHop(a.i, now)), L.persH, (now - a.t0) / ANGRY_DUR, (this.topInset || 0) + 2); }
+    for (const a of this.angry) if (a.i < n && now >= a.t0) { const p = this.queuePos(a.i + V.qOff + this.qShift(a.i)); (a.kind === 'think' ? drawThinkFace : drawAngryFace)(ctx, p.x, p.y - L.persH * 0.95 + (a.kind === 'think' ? 0 : this.angryHop(a.i, now)), L.persH, (now - a.t0) / ANGRY_DUR, (this.topInset || 0) + 2); }
     // queue length sign
     const sx = 10, sy = L.queueY + 2, sw = L.signW, sh = Math.min(L.queueH - 6, 56);
     ctx.fillStyle = '#7c838f';
@@ -4659,7 +4670,7 @@ function segDist(px, py, ax, ay, bx, by) {
 /** [word, picture, group]. Groups go from easiest to sound out (consonant–vowel pairs) to hardest (clusters, long). */
 const LETTER_WORDS = [
   ['MAMA', '👩', 1], ['KATĖ', '🐱', 1], ['LAPĖ', '🦊', 1], ['BITĖ', '🐝', 1], ['PELĖ', '🐭', 1], ['GĖLĖ', '🌸', 1], ['ROŽĖ', '🌹', 1],
-  ['ŽOLĖ', 'draw:zole', 1], ['LĖLĖ', '🪆', 1], ['KOJA', '🦶', 1], ['LOVA', '🛏️', 1], ['KĖDĖ', '🪑', 1], ['SOFA', '🛋️', 1], ['SALA', '🏝️', 1],
+  ['ŽOLĖ', 'draw:zole', 1], ['LĖLĖ', 'draw:lele', 1], ['KOJA', '🦶', 1], ['LOVA', '🛏️', 1], ['KĖDĖ', '🪑', 1], ['SOFA', '🛋️', 1], ['SALA', '🏝️', 1],
   ['PICA', '🍕', 1], ['MUSĖ', '🪰', 1], ['PUPA', '🫘', 1], ['VAZA', 'draw:vaza', 1], ['ŠUO', '🐶', 1],
   ['TĖTIS', '👨', 2], ['NAMAS', '🏠', 2], ['BATAS', '👟', 2], ['MEDIS', '🌳', 2], ['ŽUVIS', '🐟', 2], ['SŪRIS', '🧀', 2], ['MEDUS', '🍯', 2],
   ['LAPAS', '🍃', 2], ['RATAS', '🛞', 2], ['LOKYS', '🐻', 2], ['NOSIS', '👃', 2],
@@ -4820,10 +4831,12 @@ class LettersGame {
     this.wi = 0; this.filled = 0; this.slots = [];
     this.mistakes = 0; this.crashes = 0;
     this.done = false;
-    this.view = { wi: 0, danceT: -1e9 };
+    this.view = { wi: 0, dance: [] }; // dance[w]: when word w was finished
     this.hooks = lettersHooks(this);
   }
   get word() { return this.lv.words[this.wi]; }
+  /** Slot number of letter 0 of word w: every word of the level has its own slots, all on show. */
+  base(w = this.wi) { return this.lv.words.slice(0, w).reduce((t, x) => t + x.length, 0); }
   need() { return this.word[this.filled]; }
   /** Letters still to come after the next one: the rest of this word and the words after it. */
   later() { return this.word.slice(this.filled + 1) + this.lv.words.slice(this.wi + 1).join(''); }
@@ -4850,14 +4863,14 @@ class LettersGame {
     const letter = this.lv.letters[i], spare = this.lv.spare[i];
     const ev = [];
     if (!spare && letter === this.need()) {
-      ev.push({ t: 'exit', car: i, spot: this.filled, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } });
+      ev.push({ t: 'exit', car: i, spot: this.base() + this.filled, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } });
       c.where = 'spot';
       this.slots.push(i); this.filled++;
       ev.push(...this.advance());
       return ev;
     }
     if (!spare && this.later().includes(letter)) {
-      if (this.version === 'A') { this.mistakes++; return [{ t: 'ltry', car: i, spot: this.filled, gone: false }]; }
+      if (this.version === 'A') { this.mistakes++; return [{ t: 'ltry', car: i, spot: this.base() + this.filled, gone: false }]; }
       const k = this.freeHold();
       if (k < 0) { this.mistakes++; return [{ t: 'refuse', car: i }, ...this.stuckCheck()]; }
       this.hold[k] = i; c.where = 'spot';
@@ -4874,11 +4887,11 @@ class LettersGame {
     }
     if (useless) this.mistakes++;
     c.where = 'gone';
-    if (this.version === 'A') return [{ t: 'ltry', car: i, spot: this.filled, gone: true }, ...this.stuckCheck()];
+    if (this.version === 'A') return [{ t: 'ltry', car: i, spot: this.base() + this.filled, gone: true }, ...this.stuckCheck()];
     return [{ t: 'loff', car: i, from: 'lot' }, ...this.stuckCheck()];
   }
 
-  /** After a letter lands: waiting letters that are now due hop across; a full word drives off; then win or carry on. */
+  /** After a letter lands: waiting letters that are now due hop across; a full word stays parked to be read; then win or carry on. */
   advance() {
     const ev = [];
     for (;;) {
@@ -4887,7 +4900,6 @@ class LettersGame {
         for (const h of spares) { this.hold[h.k] = null; this.st.cars[h.ci].where = 'gone'; }
         const last = this.wi === this.lv.words.length - 1;
         ev.push({ t: 'lword', cars: this.slots.slice(), spares: spares.map(h => h.ci), next: last ? this.wi : this.wi + 1, last });
-        for (const ci of this.slots) this.st.cars[ci].where = 'gone';
         if (last) { this.done = true; ev.push({ t: 'win' }); return ev; }
         this.wi++; this.filled = 0; this.slots = [];
         continue;
@@ -4896,7 +4908,7 @@ class LettersGame {
       if (k < 0) break;
       const ci = this.hold[k];
       this.hold[k] = null;
-      ev.push({ t: 'lhop', car: ci, from: 100 + k, to: this.filled, wi: this.wi });
+      ev.push({ t: 'lhop', car: ci, from: 100 + k, to: this.base() + this.filled, wi: this.wi });
       this.slots.push(ci); this.filled++;
     }
     ev.push(...this.stuckCheck());
@@ -4936,6 +4948,32 @@ function drawLettersPicture(ctx, pic, x, y, size) {
       ctx.fillStyle = shades[k % shades.length];
       ctx.beginPath(); ctx.moveTo(bx - s * 0.035, y + s * 0.34); ctx.quadraticCurveTo(bx + lean * 0.5, y, bx + lean, top); ctx.quadraticCurveTo(bx + lean * 0.3 + s * 0.02, y, bx + s * 0.035, y + s * 0.34); ctx.closePath(); ctx.fill();
     }
+  } else if (pic === 'draw:lele') { // a toy doll: pigtails, a smile and a party dress
+    const s = size;
+    ctx.translate(x, y);
+    ctx.fillStyle = '#f2c9a0'; // arms and legs
+    ctx.fillRect(-s * 0.08, s * 0.28, s * 0.05, s * 0.13); ctx.fillRect(s * 0.03, s * 0.28, s * 0.05, s * 0.13);
+    ctx.fillStyle = '#7a3b1e';
+    ctx.beginPath(); ctx.ellipse(-s * 0.06, s * 0.42, s * 0.05, s * 0.025, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(s * 0.06, s * 0.42, s * 0.05, s * 0.025, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#f2c9a0'; ctx.lineWidth = s * 0.05; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-s * 0.1, -s * 0.02); ctx.lineTo(-s * 0.24, s * 0.16); ctx.moveTo(s * 0.1, -s * 0.02); ctx.lineTo(s * 0.24, s * 0.16); ctx.stroke();
+    ctx.fillStyle = '#e84a7f'; // dress
+    ctx.beginPath(); ctx.moveTo(-s * 0.1, -s * 0.06); ctx.lineTo(s * 0.1, -s * 0.06); ctx.lineTo(s * 0.24, s * 0.3); ctx.quadraticCurveTo(0, s * 0.36, -s * 0.24, s * 0.3); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.arc(-s * 0.18 + k * s * 0.09, s * 0.3, s * 0.025, 0, Math.PI * 2); ctx.fill(); } // lace hem
+    ctx.fillStyle = '#ffd23a'; ctx.beginPath(); ctx.arc(0, s * 0.02, s * 0.03, 0, Math.PI * 2); ctx.fill(); // button
+    ctx.fillStyle = '#8a4a1c'; // pigtails behind the head
+    ctx.beginPath(); ctx.ellipse(-s * 0.19, -s * 0.2, s * 0.07, s * 0.11, -0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(s * 0.19, -s * 0.2, s * 0.07, s * 0.11, 0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f8d7b5'; ctx.beginPath(); ctx.arc(0, -s * 0.22, s * 0.15, 0, Math.PI * 2); ctx.fill(); // face
+    ctx.fillStyle = '#8a4a1c'; ctx.beginPath(); ctx.arc(0, -s * 0.24, s * 0.155, Math.PI * 1.05, Math.PI * 1.95); ctx.fill(); // fringe
+    ctx.fillStyle = '#e84a7f'; ctx.beginPath(); ctx.ellipse(-s * 0.19, -s * 0.31, s * 0.045, s * 0.03, 0.5, 0, Math.PI * 2); ctx.fill(); // bows
+    ctx.beginPath(); ctx.ellipse(s * 0.19, -s * 0.31, s * 0.045, s * 0.03, -0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2b2b3a'; ctx.beginPath(); ctx.arc(-s * 0.055, -s * 0.21, s * 0.02, 0, Math.PI * 2); ctx.arc(s * 0.055, -s * 0.21, s * 0.02, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(240,120,140,0.55)'; ctx.beginPath(); ctx.arc(-s * 0.09, -s * 0.16, s * 0.025, 0, Math.PI * 2); ctx.arc(s * 0.09, -s * 0.16, s * 0.025, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#b8434f'; ctx.lineWidth = Math.max(1, s * 0.018);
+    ctx.beginPath(); ctx.arc(0, -s * 0.17, s * 0.05, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
   } else if (pic === 'draw:vaza') {
     const s = size;
     ctx.translate(x, y);
@@ -4965,40 +5003,63 @@ function drawLettersPicture(ctx, pic, x, y, size) {
   ctx.restore();
 }
 
-/** Renderer hooks: the word strip replaces the queue and the bays. */
+/** A drawn picture as an image, for the end-of-level screen. */
+function lettersPicUrl(pic) {
+  const c = document.createElement('canvas'); c.width = c.height = 96;
+  drawLettersPicture(c.getContext('2d'), pic, 48, 48, 90);
+  return c.toDataURL();
+}
+
+/** Renderer hooks: the word strip replaces the queue and the bays. Every word of the level is on show at once. */
+const LETTERS_WORD_GAP = 0.7; // space between two words on one row, in letters
 function lettersHooks(game) {
+  const words = game.lv.words, nw = words.length;
+  const capCols = game.cap ? game.cap + 0.4 : 0;
+  const oneCols = words.reduce((t, w) => t + w.length, 0) + (nw - 1) * LETTERS_WORD_GAP + capCols;
+  const stackCols = Math.max(...words.map(w => w.length)) + capCols;
+  let rows = 1;
+  /** Which word, and which letter of it, slot i is. */
+  const where = i => { let w = 0; while (w < nw - 1 && i >= game.base(w + 1)) w++; return { w, k: i - game.base(w) }; };
+  /** Left edge (in columns) of word w on its row, and the row's width. */
+  const wordCol = w => (rows === 1 ? words.slice(0, w).reduce((t, x) => t + x.length + LETTERS_WORD_GAP, 0) : 0);
+  const rowCols = w => (rows === 1 ? oneCols : words[w].length + (w === 0 ? capCols : 0));
   const H = {
     noQueue: true,
     layoutTop(r, L, W, Hh) {
       L.picH = Math.round(Math.max(56, Math.min(84, Hh * 0.085)));
       L.spotsY = L.queueY + L.picH + 6;
-      L.spotsH = Math.max(96, Math.min(140, Hh * 0.15));
-      const maxCols = Math.max(...game.lv.words.map(w => w.length)) + (game.cap ? game.cap + 0.4 : 0);
-      L.colW = Math.min(86, (W - 12) / maxCols);
+      // short words side by side; if that makes the letters too narrow, one word per row
+      rows = nw === 1 || (W - 12) / oneCols >= 40 ? 1 : nw;
+      L.colW = Math.min(86, (W - 12) / (rows === 1 ? oneCols : stackCols));
       L.slotW = L.colW;
     },
-    layoutDone(r, L) {
-      L.spotCs = Math.min(L.cs * 1.6, (L.spotsH - 18) / 1.6, (L.colW - 8) / 0.64);
-    },
+    bayHeight(r, L, cs) { L.lRowH = Math.round(1.6 * cs + 20); L.spotsH = rows * L.lRowH + 2; }, // slots fit lot-sized cars
+    bayWidthCs(r, L) { return (L.colW - 8) / 0.64; },
     bayRect(r, i) {
-      const L = r.L, n = game.lv.words[game.view.wi].length;
-      const cols = n + (game.cap ? game.cap + 0.4 : 0);
-      const x0 = (r.cssW - cols * L.colW) / 2;
-      const col = i >= 100 ? n + 0.4 + (i - 100) : i;
-      return { x: x0 + col * L.colW + 3, y: L.spotsY + 4, w: L.colW - 6, h: L.spotsH - 8 };
+      const L = r.L;
+      let col, row;
+      if (i >= 100) { row = 0; col = rowCols(0) - capCols + 0.4 + (i - 100); }
+      else { const p = where(i); row = rows === 1 ? 0 : p.w; col = wordCol(p.w) + p.k; }
+      const x0 = (r.cssW - rowCols(row) * L.colW) / 2;
+      return { x: x0 + col * L.colW + 3, y: L.spotsY + row * L.lRowH + 3, w: L.colW - 6, h: L.lRowH - 6 };
     },
+    /** Centre x of word w's slots. */
+    wordX(r, w) { const a = r.bayRect(game.base(w)), b = r.bayRect(game.base(w) + words[w].length - 1); return (a.x + b.x + b.w) / 2; },
     drawStatic() { /* the strip is drawn live: it changes with each word */ },
     drawUnder(r, ctx) {
-      const L = r.L, wi = game.view.wi, word = game.lv.words[wi], step = game.lv.step;
-      for (let i = 0; i < word.length; i++) {
-        const b = r.bayRect(i);
-        ctx.fillStyle = 'rgba(255,255,255,0.78)'; rrect(ctx, b.x, b.y, b.w, b.h, 9); ctx.fill();
-        ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,110,140,0.75)';
-        rrect(ctx, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 7); ctx.stroke(); ctx.setLineDash([]);
-        if (step === 1 || (step === 2 && i === 0)) {
-          ctx.font = `900 ${Math.round(Math.min(b.w * 0.8, b.h * 0.5))}px ${LETTERS_FONT}`;
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillStyle = 'rgba(40,60,95,0.22)'; ctx.fillText(word[i], b.x + b.w / 2, b.y + b.h / 2);
+      const wi = game.view.wi, step = game.lv.step;
+      for (let w = 0; w < nw; w++) {
+        const cur = w === wi && !game.done, later = w > wi;
+        for (let i = 0; i < words[w].length; i++) {
+          const b = r.bayRect(game.base(w) + i);
+          ctx.fillStyle = later ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.8)'; rrect(ctx, b.x, b.y, b.w, b.h, 9); ctx.fill();
+          ctx.setLineDash([6, 5]); ctx.lineWidth = cur ? 2.5 : 2; ctx.strokeStyle = cur ? 'rgba(60,85,130,0.85)' : 'rgba(90,110,140,0.45)';
+          rrect(ctx, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 7); ctx.stroke(); ctx.setLineDash([]);
+          if (step === 1 || (step === 2 && i === 0)) {
+            ctx.font = `900 ${Math.round(Math.min(b.w * 0.8, b.h * 0.5))}px ${LETTERS_FONT}`;
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillStyle = later ? 'rgba(40,60,95,0.13)' : 'rgba(40,60,95,0.22)'; ctx.fillText(words[w][i], b.x + b.w / 2, b.y + b.h / 2);
+          }
         }
       }
       for (let k = 0; k < game.cap; k++) {
@@ -5009,29 +5070,27 @@ function lettersHooks(game) {
       }
     },
     drawOver(r, ctx, now) {
-      const L = r.L, wi = game.view.wi, pic = game.lv.pics[wi];
-      const s = L.picH, cx = r.cssW / 2, cy = L.queueY + s / 2 + 2;
-      const dk = (now - game.view.danceT) / 1300;
-      const dance = dk >= 0 && dk < 1;
-      ctx.save();
-      ctx.translate(cx, cy);
-      if (dance) { ctx.rotate(Math.sin(dk * Math.PI * 6) * 0.18 * (1 - dk)); const sc = 1 + 0.25 * Math.sin(dk * Math.PI); ctx.scale(sc, sc); }
-      ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.shadowColor = 'rgba(0,0,0,0.18)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
-      rrect(ctx, -s / 2, -s / 2, s, s, s * 0.22); ctx.fill();
-      ctx.restore();
-      ctx.save(); ctx.translate(cx, cy);
-      if (dance) { ctx.rotate(Math.sin(dk * Math.PI * 6) * 0.18 * (1 - dk)); const sc = 1 + 0.25 * Math.sin(dk * Math.PI); ctx.scale(sc, sc); }
-      drawLettersPicture(ctx, pic, 0, 0, s * 0.86);
-      ctx.restore();
-      if (game.lv.words.length > 1) {
-        ctx.font = `800 ${Math.round(s * 0.24)}px ${LETTERS_FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(30,40,60,0.7)'; ctx.fillText(`${wi + 1}/${game.lv.words.length}`, cx + s / 2 + 10, cy);
-      }
-      if (dance) { // sparkles round the picture
-        for (let k = 0; k < 10; k++) {
-          const a = (k / 10) * Math.PI * 2 + dk * 2, d = s * (0.55 + 0.35 * dk), rr = s * 0.07 * (1 - dk);
-          ctx.fillStyle = ['#ffd23a', '#ff7aa8', '#5ad1ff', '#8be06e'][k % 4];
-          ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.8, Math.max(0.5, rr), 0, Math.PI * 2); ctx.fill();
+      const L = r.L, wi = game.view.wi, s = L.picH, cy = L.queueY + s / 2 + 2;
+      for (let w = 0; w < nw; w++) {
+        // above its word on one row; in order across the top when the words are stacked
+        const cx = rows === 1 ? H.wordX(r, w) : r.cssW / 2 + (w - (nw - 1) / 2) * s * 1.25;
+        const cur = w === wi && !game.done, ps = cur || nw === 1 ? s : s * 0.82;
+        const dk = (now - (game.view.dance[w] ?? -1e9)) / 1300, dance = dk >= 0 && dk < 1;
+        ctx.save(); ctx.translate(cx, cy);
+        if (w > wi) ctx.globalAlpha = 0.55;
+        if (dance) { ctx.rotate(Math.sin(dk * Math.PI * 6) * 0.18 * (1 - dk)); const sc = 1 + 0.25 * Math.sin(dk * Math.PI); ctx.scale(sc, sc); }
+        ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.shadowColor = 'rgba(0,0,0,0.18)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+        rrect(ctx, -ps / 2, -ps / 2, ps, ps, ps * 0.22); ctx.fill();
+        ctx.shadowColor = 'transparent';
+        if (cur && nw > 1) { ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,150,30,0.9)'; ctx.stroke(); }
+        drawLettersPicture(ctx, game.lv.pics[w], 0, 0, ps * 0.86);
+        ctx.restore();
+        if (dance) { // sparkles round the picture
+          for (let k = 0; k < 10; k++) {
+            const a = (k / 10) * Math.PI * 2 + dk * 2, d = ps * (0.55 + 0.35 * dk), rr = ps * 0.07 * (1 - dk);
+            ctx.fillStyle = ['#ffd23a', '#ff7aa8', '#5ad1ff', '#8be06e'][k % 4];
+            ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.8, Math.max(0.5, rr), 0, Math.PI * 2); ctx.fill();
+          }
         }
       }
     },
@@ -5050,22 +5109,22 @@ function lettersHooks(game) {
           sfx('pop');
           return 0.45;
         }
-        case 'lword': {
-          game.view.danceT = r.now;
+        case 'lword': { // the word is done: its cars hop for joy one after another and stay parked to be read
+          game.view.dance[game.view.wi] = r.now;
           sfx('full'); vibrate([20, 40, 20]);
           e.cars.forEach((ci, k) => {
             const c = r.vis.cars[ci];
             setTimeout(() => {
               if (c.mode !== 'spot') return;
-              const p0 = r.spotPose(c, c.spot);
-              c.mode = 'leave'; c.fx = p0.x; c.fy = p0.y; c.fang = 0; c.fk = 1;
-              r.anim(0.55, p => { c.fy = p0.y - (p0.y + L.spotCs * 3) * p * p; }, () => { c.mode = 'gone'; });
-            }, 700 + k * 70);
+              const off = { x: 0, y: 0 }; c.rattle = off;
+              r.anim(0.9, p => { off.y = -Math.abs(Math.sin(p * Math.PI * 3)) * (1 - p * 0.5) * L.spotCs * 0.35; off.x = Math.sin(p * Math.PI * 6) * (1 - p) * L.spotCs * 0.05; },
+                () => { if (c.rattle === off) c.rattle = null; });
+              sfx('pop', k);
+            }, 150 + k * 110);
           });
           for (const ci of e.spares) lettersOffAnim(r, r.vis.cars[ci], 'spot');
-          if (!e.last) r.anim(1.35, () => {}, () => { game.view.wi = e.next; });
-          if (e.cars.length) setTimeout(() => sfx('leave'), 760);
-          return 1.4;
+          game.view.wi = e.next;
+          return 1.0 + e.cars.length * 0.11;
         }
       }
       return 0;
@@ -5209,7 +5268,7 @@ function finishLetters(app) {
   const hasNext = n < LETTERS_COUNT;
   app.modal({
     title: t('levelComplete'), cls: 'win', closable: false,
-    body: `<div class="ltWords">${g.lv.pics.map((p, k) => `<span>${p.startsWith('draw:') ? '' : lettersEsc(p)} ${lettersEsc(g.lv.words[k])}</span>`).join('')}</div>
+    body: `<div class="ltWords">${g.lv.pics.map((p, k) => `<span>${p.startsWith('draw:') ? `<img class="ltPic" src="${lettersPicUrl(p)}" alt="">` : lettersEsc(p)} ${lettersEsc(g.lv.words[k])}</span>`).join('')}</div>
       <div class="bigStars">${[0, 1, 2].map(k => `<i class="${k < stars ? 'on' : ''}" style="animation-delay:${0.15 + k * 0.18}s">${LETTERS_STAR}</i>`).join('')}</div>
       <div class="bigScore">${score}</div>
       ${newBest && prev ? `<div class="newBest">${lettersEsc(t('newBest'))}</div>` : ''}
@@ -5436,33 +5495,36 @@ function wireParentHold(btn, onTap, onHold) {
 }
 
 // ---- rhythm.js ----
-// Pattern queue: passengers walk up by themselves, one person at a time, in a repeating colour pattern
-// (red, blue, red, blue… or red, red, blue…). Several cars fill at once, and only the front of the queue shows
-// its colours. Knowing the pattern is how you bring the next car out before its people are in sight:
-// a car takes a moment to drive round to the bays, and anyone who reaches the front with no car waits.
+// Pattern queue: passengers walk up by themselves, one at a time, in a repeating colour pattern.
+// Cars line up in a rank: the car in the boarding bay takes everyone of its colour, and drives off as soon as
+// the next person is a different colour. So the car waiting behind it has to be the colour that comes next,
+// and from level 7 you only see the person at the front. Knowing the pattern is how you line up the right car.
 // Our own design for CarSorter.
 
 // ---------- levels ----------
 /** Clearly different colours only. */
 const RHYTHM_COLS = ['r', 'b', 'y', 'g', 'p'];
 /**
- * Steps. vis = passengers shown in colour at the front; pace = ms between people boarding (normal speed);
- * bays = pattern colours + 1, so there is always room to bring the next car out early.
+ * Steps. vis = people shown in colour at the front; rank = boarding bay + spaces behind it; pace = ms the front
+ * person takes to walk up (normal speed) before they stand and wait; shown = rounds of the pattern already gone,
+ * on the "left already" strip at the start.
  */
 const RHYTHM_STEPS = [
-  { from: 1, pats: [[0, 1]], vis: 6, sign: true, pace: 1800, sizes: [2], block: 0, w: 6, h: 8, rounds: [8, 12, 16] },
-  { from: 7, pats: [[0, 0, 1]], vis: 1, sign: true, pace: 1400, sizes: [2], block: 0, w: 6, h: 8, rounds: [8, 12] },
-  { from: 15, pats: [[0, 1, 2]], vis: 1, sign: false, pace: 1300, sizes: [2], block: 1, w: 7, h: 10, rounds: [8, 12] },
-  { from: 25, pats: [[0, 0, 1, 1]], vis: 1, sign: false, pace: 1200, sizes: [2], block: 2, w: 7, h: 10, rounds: [4, 8] },
-  { from: 37, pats: [[0, 1, 1], [0, 1, 0, 2], [0, 0, 1, 2], [0, 1, 2, 2], [0, 0, 1]], vis: 1, sign: false, pace: 1000, sizes: [2, 3], block: 3, w: 8, h: 11, rounds: [6, 8] },
+  { from: 1, pats: [[0, 1]], vis: 6, rank: 3, pace: 1800, rounds: [5, 6, 7], shown: 2, w: 6, h: 9 },
+  { from: 7, pats: [[0, 0, 1]], vis: 1, rank: 3, pace: 1600, rounds: [5, 6], shown: 2, w: 6, h: 9 },
+  { from: 15, pats: [[0, 1, 2]], vis: 1, rank: 3, pace: 1500, rounds: [4, 5], shown: 1, w: 7, h: 9 },
+  { from: 25, pats: [[0, 0, 1, 1]], vis: 1, rank: 2, pace: 1400, rounds: [5, 6], shown: 1, w: 7, h: 9 },
+  { from: 37, pats: [[0, 1, 1], [0, 1, 0, 2], [0, 0, 1, 2], [0, 1, 2, 2], [0, 0, 1]], vis: 1, rank: 3, pace: 1300, rounds: [3, 4], shown: 1, w: 7, h: 10 },
 ];
 /**
- * wait = how long (× the level's pace) someone at the front stands before they start waiting;
- * gap = ms between people when their car is already in a bay, so a well-prepared queue boards briskly.
+ * wait = how long (× the level's pace) the front person walks up before they stand and wait;
+ * gap = ms between people getting in while their car is there.
  */
-const RHYTHM_SPEED = { slow: { wait: 1.35, gap: 450 }, normal: { wait: 1, gap: 450 }, fast: { wait: 0.8, gap: 300 } };
-const RHYTHM_DRIVE = 1600; // ms a car takes to drive round to the bays in this mode: longer than the gap between people
-const RHYTHM_WAIT3 = 1.0, RHYTHM_WAIT2 = 5.0; // seconds of standing still for 3 / 2 stars
+const RHYTHM_SPEED = { slow: { wait: 1.6, gap: 450 }, normal: { wait: 1, gap: 450 }, fast: { wait: 0.8, gap: 300 } };
+const RHYTHM_DRIVE = 1600; // ms a car takes to drive round to the rank
+const RHYTHM_PULL = 400;   // ms to move up one space in the rank
+const RHYTHM_WRONG = 1.5;         // a wrong car sent back counts like this many seconds of waiting
+const RHYTHM_WAIT3 = 1.0, RHYTHM_WAIT2 = 5.0; // seconds of waiting for 3 / 2 stars
 
 function rhythmStep(n) { let s = 1; RHYTHM_STEPS.forEach((x, i) => { if (n >= x.from) s = i + 1; }); return s; }
 
@@ -5472,16 +5534,10 @@ function rhythmRng(seed) {
 }
 function rhythmShuffle(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-/** Seat counts (4 or 6) adding up to exactly n passengers. */
-function rhythmSplit(r, n, sizes) {
-  const seats = sizes.map(l => SEATS_BY_LEN[l]);
+/** Runs of one colour: [{ color, n }] for a sequence of passenger colours. */
+function rhythmRuns(seq) {
   const out = [];
-  let left = n;
-  while (left > 0) {
-    const ok = seats.filter(s => s <= left && (left - s === 0 || left - s >= Math.min(...seats)) && (left - s) % 2 === 0);
-    const s = ok.length ? ok[Math.floor(r() * ok.length)] : Math.min(...seats);
-    out.push(s); left -= s;
-  }
+  for (const c of seq) { if (out.length && out[out.length - 1].color === c) out[out.length - 1].n++; else out.push({ color: c, n: 1 }); }
   return out;
 }
 
@@ -5494,39 +5550,30 @@ function rhythmLine(c, w, h) {
   for (;;) { x += dx; y += dy; if (x < 0 || y < 0 || x >= w || y >= h) return out; out.push(y * w + x); }
 }
 
-/**
- * Places cars backwards from the order they are needed (the last-needed first), so each car's way out is clear
- * of every car that leaves after it. block: 0 nobody blocks anybody, 1 a few blockers, 2 some, 3 as many as fit.
- */
-function rhythmPlace(r, w, h, items, block) {
-  const placed = [], occ = new Set();
-  const pBlock = [0, 0.3, 0.6, 0.9][block];
-  for (let k = items.length - 1; k >= 0; k--) {
-    const it = items[k], cands = [];
-    for (let a = 0; a < 500 && cands.length < 24; a++) {
-      const c = { x: Math.floor(r() * w), y: Math.floor(r() * h), dir: [0, 2, 4, 6][Math.floor(r() * 4)], len: it.len };
+/** Places the cars so that nobody ever blocks anybody: any car can always drive out (a wrong one comes back to its place). */
+function rhythmPlace(r, w, h, items) {
+  const placed = [], occ = new Set(), lines = new Set();
+  for (const it of items) {
+    let ok = null;
+    for (let a = 0; a < 600 && !ok; a++) {
+      const c = { x: Math.floor(r() * w), y: Math.floor(r() * h), dir: [0, 2, 4, 6][Math.floor(r() * 4)], len: 2 };
       const cells = carCells(c);
-      if (!cells.every(([x, y]) => x >= 0 && y >= 0 && x < w && y < h && !occ.has(y * w + x))) continue;
+      if (!cells.every(([x, y]) => x >= 0 && y >= 0 && x < w && y < h && !occ.has(y * w + x) && !lines.has(y * w + x))) continue;
       const line = rhythmLine(c, w, h);
-      if (line.some(q => occ.has(q))) continue; // cars placed so far leave later: the way out must be clear
-      const set = new Set(cells.map(([x, y]) => y * w + x));
-      const blocks = placed.filter(p => p.line.some(q => set.has(q))).length;
-      if (block === 0 && blocks) continue;
-      cands.push({ c, cells, line, blocks });
+      if (line.some(q => occ.has(q))) continue;
+      ok = { c, cells, line };
     }
-    if (!cands.length) return null;
-    let pick;
-    if (r() < pBlock) { cands.sort((p, q) => q.blocks - p.blocks); pick = cands[Math.floor(r() * Math.min(3, cands.length))]; }
-    else { const calm = cands.filter(x => !x.blocks); pick = (calm.length ? calm : cands)[Math.floor(r() * (calm.length || cands.length))]; }
-    for (const [x, y] of pick.cells) occ.add(y * w + x);
-    placed.push({ ...pick.c, line: pick.line, color: it.color, idx: k });
+    if (!ok) return null;
+    for (const [x, y] of ok.cells) occ.add(y * w + x);
+    for (const q of ok.line) lines.add(q);
+    placed.push({ ...ok.c, color: it.color });
   }
-  return placed.reverse();
+  return placed;
 }
 
 const rhythmCache = new Map();
 
-/** Level n of Pattern queue: deterministic, and won with 3 stars by a player who keeps ahead using the pattern. */
+/** Level n of Pattern queue: deterministic, one car per run of a colour, won with 3 stars by following the pattern. */
 function generateRhythmLevel(n) {
   if (rhythmCache.has(n)) return rhythmCache.get(n);
   const step = rhythmStep(n), S = RHYTHM_STEPS[step - 1], idx = n - S.from;
@@ -5536,25 +5583,21 @@ function generateRhythmLevel(n) {
     const nCol = Math.max(...pat) + 1;
     const cols = rhythmShuffle(r, RHYTHM_COLS.slice()).slice(0, nCol);
     const rounds = S.rounds[Math.min(S.rounds.length - 1, Math.floor(idx / 3))];
-    // the queue: the pattern, person by person, round after round
     const queue = [];
     for (let k = 0; k < rounds; k++) for (const p of pat) queue.push(cols[p]);
-    // cars per colour, in the order their first passenger comes
-    const cars = [];
-    for (let ci = 0; ci < nCol; ci++) {
-      const col = cols[ci], at = queue.map((q, i) => (q === col ? i : -1)).filter(i => i >= 0);
-      let used = 0;
-      for (const seats of rhythmSplit(r, at.length, S.sizes)) { cars.push({ color: col, len: seats === 6 ? 3 : 2, first: at[used] }); used += seats; }
-    }
-    cars.sort((a, b) => a.first - b.first);
-    const placed = rhythmPlace(r, S.w, S.h, cars, S.block);
+    const runs = rhythmRuns(queue);
+    const placed = rhythmPlace(r, S.w, S.h, runs);
     if (!placed) continue;
-    placed.forEach((c, i) => { c.i = i; });
+    // the lot is shuffled so the cars aren't lined up in the order they're needed
+    const order = rhythmShuffle(r, placed.map((_, i) => i));
+    const cars = order.map(i => placed[i]);
+    cars.forEach((c, i) => { c.i = i; });
+    const patSeq = pat.map(p => cols[p]);
     const lv = {
-      kind: 'rhythm', n, step, w: S.w, h: S.h, s: nCol + 1, c: encodeCars(placed), q: queue.join(''),
-      mqn: S.vis, paced: 1, pace: S.pace, pat: pat.map(p => cols[p]).join(''), sign: S.sign, order: placed.map(c => c.i),
+      kind: 'rhythm', n, step, w: S.w, h: S.h, s: S.rank, c: encodeCars(cars), q: queue.join(''),
+      mqn: S.vis, paced: 1, pace: S.pace, pat: patSeq.join(''),
+      shown: Array.from({ length: S.shown }, () => rhythmRuns(patSeq)).flat(),
     };
-    // must be winnable with 3 stars by keeping ahead with the pattern, and finishable in the reference order
     const res = rhythmSim(lv, 'pattern', {});
     if (!res.won || res.wait > RHYTHM_WAIT3 * 0.5) continue;
     rhythmCache.set(n, lv);
@@ -5567,59 +5610,102 @@ function generateRhythmLevel(n) {
 // ---------- results ----------
 function rhythmStars(wait) { return wait <= RHYTHM_WAIT3 ? 3 : wait <= RHYTHM_WAIT2 ? 2 : 1; }
 function rhythmScore(wait) { return Math.max(100, Math.round(1000 - wait * 60)); }
+/** Waiting plus wrong cars sent back, in seconds: what score and stars go by. */
+function rhythmPenalty(wait, wrong) { return wait + RHYTHM_WRONG * wrong; }
 
-// ---------- players (used to prove the pattern matters, and to check every level) ----------
-/** Earliest-needed lot car that can drive out now (or the car standing in its way). */
-function rhythmNextCar(st, order, colour) {
-  const g = buildGrid(st);
-  for (const i of order) {
-    const c = st.cars[i];
-    if (c.where !== 'lot' || (colour && c.color !== colour)) continue;
-    if (exitPath(st, c, g).ok) return i;
-    // blocked: whoever stands in its way goes first
-    const p = exitPath(st, c, g);
-    const blocker = p.hit >= 0 ? st.cars[p.hit] : null;
-    if (blocker && blocker.where === 'lot' && exitPath(st, blocker, g).ok) return blocker.i;
-    return -1;
-  }
-  return -1;
+// ---------- the rank ----------
+/** A tap: the car drives to the first free space of the rank. The engine's own "stuck" check doesn't apply here. */
+function rankTap(st, i) {
+  const ev = tap(st, i).filter(e => e.t !== 'lose' && e.t !== 'win');
+  if (st.status === 'lost') st.status = 'play';
+  return ev;
 }
-
-/** Colour of the first visible passenger who would find no seat in the cars already out, or null. */
-function rhythmVisibleNeed(st, vis) {
-  const free = {};
-  for (const sp of st.spots) if (sp) { const c = st.cars[sp.car]; free[c.color] = (free[c.color] || 0) + c.seats - sp.filled; }
-  for (let k = st.qi; k < Math.min(st.queue.length, st.qi + vis); k++) {
-    const col = st.queue[k];
-    if (free[col] > 0) free[col]--; else return col;
+function rankPull(st, ev) {
+  for (let s = 1; s < st.spots.length; s++) {
+    if (st.spots[s - 1] || !st.spots[s]) continue;
+    st.spots[s - 1] = st.spots[s]; st.spots[s] = null;
+    ev.push({ t: 'rpull', car: st.spots[s - 1].car, from: s, to: s - 1 });
   }
-  return null;
+}
+function rankDepart(st, ev) {
+  const sp = st.spots[0], c = st.cars[sp.car];
+  c.where = 'gone'; st.spots[0] = null;
+  ev.push({ t: 'leave', car: c.i, spot: 0, n: sp.filled, color: c.color });
+  rankPull(st, ev);
+}
+/**
+ * One beat at the boarding bay (when its car is ready): the front person gets in if it's their colour; a car with
+ * people in it drives off when the colour changes; an empty car of the wrong colour goes back to its place.
+ * Returns { kind: 'board' | 'depart' | 'wrong', ev } or null when nothing can happen.
+ */
+function rankStep(st, ready) {
+  const sp = st.spots[0];
+  if (st.status !== 'play' || !sp || !ready(0)) return null;
+  const c = st.cars[sp.car], col = st.queue[st.qi], ev = [];
+  if (c.color === col && sp.filled < c.seats) {
+    sp.filled++;
+    ev.push({ t: 'board', car: c.i, spot: 0, seat: sp.filled - 1, color: col, qi: st.qi });
+    st.qi++;
+    if (st.qi >= st.queue.length) { rankDepart(st, ev); st.status = 'won'; ev.push({ t: 'win' }); }
+    else if (sp.filled === c.seats) rankDepart(st, ev);
+    return { kind: 'board', ev };
+  }
+  if (sp.filled > 0) { rankDepart(st, ev); return { kind: 'depart', ev }; }
+  c.where = 'lot'; st.spots[0] = null;
+  ev.push({ t: 'rno', car: c.i });
+  rankPull(st, ev);
+  return { kind: 'wrong', ev };
 }
 
 /**
- * Plays a level on a clock without drawing it. policy 'pattern' brings out the next car it knows will be needed
- * as soon as a bay is free; 'visible' only reacts to the passengers it can see. Returns { won, wait (s), time (s) }.
+ * Colour of the car to bring next, given the cars already in the rank. know = how many people ahead the player
+ * can see (Infinity = knows the pattern). Returns null when that run isn't known yet.
  */
-function rhythmSim(lv, policy, { speed = 'normal', drive = RHYTHM_DRIVE, react = 300, idleFrom = -1, idleFor = 0 } = {}) {
-  const st = createState(lv);
+function rhythmNeed(st, know = Infinity) {
+  const seen = st.queue.slice(st.qi, st.qi + know);
+  let runs = rhythmRuns(seen);
+  let m = st.spots.filter(Boolean).length;
+  const sp = st.spots[0];
+  if (sp && sp.filled > 0 && st.cars[sp.car].color !== st.queue[st.qi]) m--; // that car is about to drive off
+  if (sp && sp.filled > 0 && st.cars[sp.car].color === st.queue[st.qi] && know !== Infinity && runs.length) {
+    // the boarding car covers the front run; with only the front visible, nothing more is known
+  }
+  return m < runs.length ? runs[m].color : null;
+}
+/** A lot car of the given colour, or -1. */
+function rhythmCarOf(st, colour) {
+  const c = st.cars.find(o => o.where === 'lot' && o.color === colour);
+  return c ? c.i : -1;
+}
+
+/**
+ * Plays a level on a clock without drawing it. policy: 'pattern' lines up the colour the pattern says comes next;
+ * 'visible' only reacts to the people it can see; 'greedy' brings any car as soon as there's room.
+ * Returns { won, wait (s), wrong, time (s) }.
+ */
+function rhythmSim(lv, policy, { speed = 'normal', drive = RHYTHM_DRIVE, react = 300, seed = 7 } = {}) {
+  const st = createState(lv), rnd = rhythmRng(seed);
   const T = lv.pace * RHYTHM_SPEED[speed].wait, G = RHYTHM_SPEED[speed].gap, dt = 25;
   const arrive = {};
-  let now = 0, lastBoard = -1e9, started = false, wait = 0, nextAct = 0;
+  let now = 0, last = -1e9, started = false, wait = 0, wrong = 0, nextAct = 0;
   const ready = s => arrive[st.spots[s].car] <= now;
   while (now < 900000 && st.status === 'play') {
-    const idle = idleFrom >= 0 && now >= idleFrom && now < idleFrom + idleFor;
-    if (now >= nextAct && !idle && freeSpot(st) >= 0) {
+    if (now >= nextAct && freeSpot(st) >= 0) {
       let i = -1;
-      if (policy === 'pattern') i = rhythmNextCar(st, lv.order);
-      else { const need = rhythmVisibleNeed(st, st.mq || st.queue.length); if (need) i = rhythmNextCar(st, lv.order, need); }
-      if (i >= 0) { const ev = tap(st, i); if (ev.length && ev[0].t === 'exit') { arrive[i] = now + drive; nextAct = now + react; } }
+      if (policy === 'greedy') { const lot = st.cars.filter(c => c.where === 'lot'); if (lot.length) i = lot[Math.floor(rnd() * lot.length)].i; }
+      else { const col = rhythmNeed(st, policy === 'pattern' ? Infinity : (st.mq || st.queue.length)); if (col) i = rhythmCarOf(st, col); }
+      if (i >= 0) { const ev = rankTap(st, i); if (ev.length && ev[0].t === 'exit') { arrive[i] = now + drive; nextAct = now + react; } }
     }
-    if (now - lastBoard >= G && boardSpot(st, ready) >= 0) { boardOne(st, ready); lastBoard = now; started = true; }
-    else if (started && now - lastBoard >= T && boardSpot(st, ready) < 0) wait += dt;
-    if (st.status === 'play' && boardSpot(st) < 0 && freeSpot(st) < 0) pacedEndCheck(st);
+    const res = now - last >= G ? rankStep(st, ready) : null;
+    if (res) {
+      for (const e of res.ev) if (e.t === 'rpull') arrive[e.car] = Math.max(arrive[e.car], now) + RHYTHM_PULL;
+      if (res.kind === 'board') { last = now; started = true; }
+      if (res.kind === 'wrong') wrong++;
+    }
+    if (started && now - last >= T && !(res && res.kind === 'board')) wait += dt;
     now += dt;
   }
-  return { won: st.status === 'won', wait: wait / 1000, time: now / 1000 };
+  return { won: st.status === 'won', wait: wait / 1000, wrong, time: now / 1000 };
 }
 
 // ---------- playing it in the app ----------
@@ -5630,6 +5716,9 @@ function rhythmSave() {
   return p;
 }
 
+const RHYTHM_HEAD = 2.4; // the line stands this many places back; the front person walks the rest
+const rhythmEase = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+
 /** Live clock for the level being played. */
 class RhythmRun {
   constructor(app, lv) {
@@ -5637,75 +5726,148 @@ class RhythmRun {
     const sp = RHYTHM_SPEED[rhythmSave().speed] || RHYTHM_SPEED.normal;
     this.T = lv.pace * sp.wait; this.G = sp.gap;
     this.clock = 0; this.lastBoard = -1e9; this.started = false;
-    this.wait = 0; this.front = 0; // seconds stood still in total, and for the person at the front
+    this.wait = 0; this.front = 0; this.wrong = 0; // seconds waited in total and by the front person; wrong cars sent back
+    this.left = (lv.shown || []).map(x => ({ ...x, ex: true })); // cars that already drove off, newest last
+    this.leftT = -1e9;
     this.hooks = {
       frame: (r, now, dt) => this.frame(r, dt),
       drawOver: (r, ctx, now) => this.drawOver(r, ctx, now),
+      queueShift: i => this.queueShift(i),
+      event: (r, e, vc) => this.event(r, e, vc),
       driveDur: RHYTHM_DRIVE / 1000,
       exitGap: 0.4, // cars brought out together drive round one behind the other, not one after the other
       noIdleFaces: true,
     };
   }
 
-  /** The car the pattern says to bring out next (or the one in its way), or -1. */
-  nextCar() { return this.app.st ? rhythmNextCar(this.app.st, this.lv.order) : -1; }
+  penalty() { return rhythmPenalty(this.wait, this.wrong); }
+
+  /** The car the pattern says to line up next, or -1 (the mixed-levels test player uses this). */
+  nextCar() {
+    const st = this.app.st;
+    if (!st || freeSpot(st) < 0) return -1;
+    const col = rhythmNeed(st);
+    return col ? rhythmCarOf(st, col) : -1;
+  }
 
   running() {
     const a = this.app;
     return a.mode === 'rhythm' && a.rhythm === this && a.screen === 'game' && !a.modalOpen && a.st && a.st.status === 'play';
   }
 
+  /** How far (in places) the front person still has to walk: the line's ticking clock. */
+  walkLeft() {
+    if (!this.started) return RHYTHM_HEAD;
+    return RHYTHM_HEAD * (1 - rhythmEase(Math.min(1, (this.clock - this.lastBoard) / this.T)));
+  }
+  queueShift(i) { return i === 0 ? this.walkLeft() : RHYTHM_HEAD; }
+
   frame(r, dt) {
     if (!this.running()) return;
     const st = this.app.st;
-    const ms = dt * 1000;
-    this.clock += ms;
-    const ready = s => { const vc = r.vis.cars[st.spots[s].car]; return vc && vc.mode === 'spot'; };
-    // people step in briskly while their car is there; with no car, the front person gets T before they start waiting
-    if (this.clock - this.lastBoard >= this.G && boardSpot(st, ready) >= 0) {
-      const ev = boardOne(st, ready);
-      this.lastBoard = this.clock; this.started = true; this.front = 0;
-      r.play(ev);
+    this.clock += dt * 1000;
+    const ready = s => { const vc = r.vis.cars[st.spots[s].car]; return vc && vc.mode === 'spot' && vc.spot === s && !vc.rkBusy; };
+    const res = this.clock - this.lastBoard >= this.G ? rankStep(st, ready) : null;
+    if (res) {
+      if (res.kind === 'board') { this.lastBoard = this.clock; this.started = true; this.front = 0; }
+      if (res.kind === 'wrong') { this.wrong++; this.front = 0; }
+      for (const e of res.ev) if (e.t === 'leave') { this.left.push({ color: e.color, n: e.n }); this.leftT = r.now; }
+      r.play(res.ev);
       this.app.refreshHud();
-    } else if (this.started && this.clock - this.lastBoard >= this.T && boardSpot(st, ready) < 0) {
+    }
+    if (this.started && this.clock - this.lastBoard >= this.T && !(res && res.kind === 'board') && st.status === 'play') {
       const before = Math.floor(this.wait * 2);
       this.wait += dt; this.front += dt;
       if (Math.floor(this.wait * 2) !== before) this.app.refreshHud(); // the score drops while people wait
-      if (boardSpot(st) < 0 && freeSpot(st) < 0) { const ev = pacedEndCheck(st); if (ev.length) r.play(ev); }
     }
   }
 
+  event(r, e, vc) {
+    const L = r.L;
+    switch (e.t) {
+      case 'rpull': { // move up the rank: one mover per car, always heading for its latest space
+        vc.rkTo = e.to; vc.rkBusy = true;
+        if (!vc.rkRun) rhythmMover(r, vc, this);
+        return 0;
+      }
+      case 'rno': { // the wrong colour: it shakes its head at the front and goes back to its place
+        sfx('refuse'); vibrate(15);
+        vc.rkBusy = true;
+        const off = { x: 0, y: 0 }; vc.rattle = off;
+        r.anim(0.6, p => { off.x = Math.sin(p * Math.PI * 8) * (1 - p) * 0.12 * L.spotCs; }, () => {
+          if (vc.rattle === off) vc.rattle = null;
+          const s0 = r.spotPose(vc, 0), tg = r.lotPose(vc), k0 = L.spotCs / L.cs;
+          vc.mode = 'fly'; vc.fx = s0.x; vc.fy = s0.y; vc.fang = 0; vc.fk = k0; vc.lifted = 0;
+          r.anim(0.55, p => {
+            const q = rhythmEase(p);
+            vc.fx = s0.x + (tg.x - s0.x) * q; vc.fy = s0.y + (tg.y - s0.y) * q - Math.sin(Math.PI * q) * L.cs * 0.8;
+            vc.fang = tg.ang * q; vc.fk = k0 + (1 - k0) * q; vc.lifted = Math.sin(Math.PI * q);
+          }, () => { vc.mode = 'lot'; vc.lifted = 0; vc.fk = 1; vc.rkBusy = false; });
+        });
+        return 0;
+      }
+    }
+    return 0;
+  }
+
   drawOver(r, ctx, now) {
-    if (this.lv.sign && r.vis) this.drawSign(r, ctx);
-    if (!this.running() || this.front < 1 || !r.vis || !r.vis.queue.length) return;
+    if (!r.vis) return;
+    this.drawRank(r, ctx, now);
+    if (!this.running() || this.front < 0.3 || !r.vis.queue.length) return;
     const p = r.queuePos(0), L = r.L;
     const t = 0.32 + 0.2 * (0.5 + 0.5 * Math.sin(now / 260)); // steady, gently bobbing face
     (this.front >= 3 ? r.faces.angry : r.faces.think)(ctx, p.x, p.y - L.persH * 0.95, L.persH, t, (r.topInset || 0) + 2);
   }
 }
 
-/** Early steps: a little card in the unused bays shows the pattern, twice, then what comes next. */
-RhythmRun.prototype.drawSign = function (r, ctx) {
-  const from = r.bayRect(this.lv.s), to = r.bayRect(6);
-  const x0 = from.x, x1 = to.x + to.w, y = from.y + from.h * 0.18, h = from.h * 0.64, w = x1 - x0;
-  if (w < h * 1.6) return;
-  ctx.save();
-  ctx.fillStyle = '#fffdf8'; rrect(ctx, x0, y, w, h, h * 0.18); ctx.fill(); // solid, so the locked bays don't show through
-  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(43,58,85,0.25)'; ctx.stroke();
-  const seq = [...this.lv.pat, ...this.lv.pat, '?'];
-  const step = Math.min(h * 0.5, (w - h * 0.3) / seq.length), rad = step * 0.34;
-  let x = x0 + (w - step * seq.length) / 2 + step / 2;
-  for (const k of seq) {
-    if (k === '?') {
-      ctx.fillStyle = '#2b3a55'; ctx.font = `900 ${Math.round(rad * 2.2)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('?', x, y + h / 2);
-    } else {
-      const c = PALETTE[k];
-      ctx.fillStyle = c.base; ctx.beginPath(); ctx.arc(x, y + h * 0.38, rad * 0.62, 0, Math.PI * 2); ctx.fill(); // head
-      rrect(ctx, x - rad * 0.75, y + h * 0.38 + rad * 0.62, rad * 1.5, rad * 1.25, rad * 0.5); ctx.fill(); // body
-    }
-    x += step;
+/** Moves a car up the rank once it has parked, space by space, until it reaches vc.rkTo. */
+function rhythmMover(r, vc, run) {
+  vc.rkRun = true;
+  let moving = false;
+  const tick = setInterval(() => {
+    if (run.app.rhythm !== run || r.vis.cars[vc.i] !== vc || vc.mode === 'lot' || vc.mode === 'gone') { clearInterval(tick); vc.rkRun = false; vc.rkBusy = false; return; }
+    if (moving || vc.mode !== 'spot') return;
+    if (vc.spot === vc.rkTo) { clearInterval(tick); vc.rkRun = false; vc.rkBusy = false; return; }
+    const L = r.L, from = vc.spot, to = vc.spot - 1, a = r.spotPose(vc, from);
+    moving = true;
+    vc.mode = 'fly'; vc.fk = L.spotCs / L.cs; vc.fang = 0; vc.fx = a.x; vc.fy = a.y;
+    r.anim(RHYTHM_PULL / 1000, p => {
+      const b = r.spotPose(vc, to), q = rhythmEase(p);
+      vc.fx = a.x + (b.x - a.x) * q; vc.fy = a.y + (b.y - a.y) * q;
+    }, () => { vc.mode = 'spot'; vc.spot = to; moving = false; });
+  }, 30);
+}
+
+/** Arrows showing cars move up the rank, and the strip of cars that already drove off (newest nearest the rank). */
+RhythmRun.prototype.drawRank = function (r, ctx, now) {
+  const L = r.L, n = this.lv.s;
+  // little arrows between the spaces: the car behind moves up
+  for (let k = 1; k < n; k++) {
+    const a = r.bayRect(k - 1), b = r.bayRect(k), x = (a.x + a.w + b.x) / 2, y = a.y + a.h - 12;
+    ctx.fillStyle = 'rgba(43,58,85,0.55)';
+    ctx.beginPath(); ctx.moveTo(x - 6, y); ctx.lineTo(x + 3, y - 6); ctx.lineTo(x + 3, y + 6); ctx.closePath(); ctx.fill();
   }
+  // the boarding bay gets a coloured edge
+  const b0 = r.bayRect(0);
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,150,30,0.9)'; rrect(ctx, b0.x + 1, b0.y + 1, b0.w - 2, b0.h - 2, 10); ctx.stroke();
+  // the strip covers the unused bays
+  const from = r.bayRect(n), to = r.bayRect(6);
+  const x0 = from.x + 2, x1 = to.x + to.w, y = from.y + 2, h = from.h - 4, w = x1 - x0;
+  ctx.save();
+  ctx.fillStyle = 'rgba(226,232,240,0.96)'; rrect(ctx, x0, y + h * 0.12, w, h * 0.76, 12); ctx.fill(); // grey, lower: not a bay
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(43,58,85,0.18)'; ctx.stroke();
+  ctx.beginPath(); rrect(ctx, x0, y + h * 0.12, w, h * 0.76, 12); ctx.clip();
+  const cs = Math.min(h * 0.62 / 1.6, L.spotCs * 0.55), step = cs * 0.95;
+  const slide = Math.max(0, 1 - (now - this.leftT) / 450) * step; // the newest slides in from the rank side
+  const fake = x => ({ len: 2, seats: 4, color: x.color, filled: [0, 1, 2, 3].map(s => (s < x.n ? x.color : null)), flip: 1 });
+  for (let k = this.left.length - 1, j = 0; k >= 0; k--, j++) {
+    const cx = x0 + step * 0.62 + j * step - slide;
+    if (cx - step > x1) break;
+    const x = this.left[k];
+    ctx.globalAlpha = Math.max(0.3, 0.95 - j * 0.09);
+    r.drawCar(fake(x), cx, y + h / 2, 0, cs, 1, 'spot');
+  }
+  ctx.globalAlpha = 1;
   ctx.restore();
 };
 
@@ -5724,7 +5886,7 @@ function rhythmTap(app, x, y) {
   app.renderer.poke();
   const i = app.renderer.hit(x, y, k => st.cars[k].where === 'lot');
   if (i < 0) return;
-  const ev = tap(st, i);
+  const ev = rankTap(st, i);
   if (!ev.length) return;
   if (ev[0].t === 'exit' && app.tipShown) app.hideTip(true);
   app.renderer.play(ev);
@@ -5749,12 +5911,12 @@ registerKidsMode('rhythm', {
   homeLabel: () => t('rhythmPlay', { n: rhythmSave().unlocked }),
   start: (app, n) => startRhythm(app, n),
   tap: rhythmTap,
-  score: app => rhythmScore(app.rhythm ? app.rhythm.wait : 0),
-  stars: app => rhythmStars(app.rhythm ? app.rhythm.wait : 0),
+  score: app => rhythmScore(app.rhythm ? app.rhythm.penalty() : 0),
+  stars: app => rhythmStars(app.rhythm ? app.rhythm.penalty() : 0),
   label: n => t('rhythmLevel', { n }),
   showLevels: rhythmLevels,
   finish: app => app.kidsWin({
-    id: 'rhythm', n: app.levelNum, score: rhythmScore(app.rhythm.wait), stars: rhythmStars(app.rhythm.wait),
+    id: 'rhythm', n: app.levelNum, score: rhythmScore(app.rhythm.penalty()), stars: rhythmStars(app.rhythm.penalty()),
     next: k => startRhythm(app, k), replay: k => startRhythm(app, k), levels: () => rhythmLevels(app),
   }),
   tip: 'rhythmTip',
@@ -5991,15 +6153,12 @@ function paradeHooks(game) {
   const H = {
     noQueue: true,
     layoutTop(r, L, W, Hh) {
-      L.pRowH = Math.round(Math.max(64, Math.min(96, Hh * (rows > 1 ? 0.1 : 0.13))));
       L.spotsY = L.queueY + L.queueH + 4; // the queue of people stands above the parade lane
-      L.spotsH = rows * L.pRowH + 6;
       L.colW = Math.min(76, (W - 14) / unitsW);
       L.slotW = L.colW;
     },
-    layoutDone(r, L) {
-      L.spotCs = Math.min(L.cs * 1.5, (L.pRowH - 16) / 1.6, (L.colW - 10) / 0.64);
-    },
+    bayHeight(r, L, cs) { L.pRowH = Math.round(1.6 * cs + 16); L.spotsH = rows * L.pRowH + 6; }, // lane spaces fit lot-sized cars
+    bayWidthCs(r, L) { return (L.colW - 10) / 0.64; },
     bayRect(r, i) {
       const L = r.L, x0 = (r.cssW - unitsW * L.colW) / 2;
       let col, row;
