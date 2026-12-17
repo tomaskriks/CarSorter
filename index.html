@@ -68,12 +68,28 @@ button{font:inherit;color:inherit;cursor:pointer}
 .parErr{color:#c62f28;font:700 14px system-ui,sans-serif;margin:6px 0 0}
 #hSettings.holding{animation:parHold 2s linear forwards}
 @keyframes parHold{from{box-shadow:0 0 0 0 rgba(47,120,234,.0)}to{box-shadow:0 0 0 10px rgba(47,120,234,.55)}}
-.logoWrap{margin-top:4vh;text-align:center}
-.logoArt{width:min(300px,80vw);height:auto;display:block;margin:0 auto -6px}
-.logo{margin:0;font-size:clamp(44px,13vw,64px);font-weight:900;color:#fff;letter-spacing:-1px;text-shadow:0 4px 0 #c86f00,0 8px 18px rgba(0,0,0,.2)}
+.logoWrap{margin-top:1vh;text-align:center}
+.logoArt{width:min(190px,50vw);height:auto;display:block;margin:0 auto -6px}
+.logo{margin:0;font-size:clamp(38px,11vw,56px);font-weight:900;color:#fff;letter-spacing:-1px;text-shadow:0 4px 0 #c86f00,0 8px 18px rgba(0,0,0,.2)}
 .logo span{color:#ffd23f}
-.homeBtns{display:flex;flex-direction:column;gap:14px;width:min(320px,86vw);margin-top:5vh}
-.homeStats{margin-top:auto;padding-top:24px;color:#6b4a12;font-weight:800}
+.homeSec{width:min(420px,92vw);margin-top:14px}
+.homeSec h3{margin:0 0 8px 4px;font:900 15px system-ui,sans-serif;text-transform:uppercase;letter-spacing:1px;color:#8a5a12}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{position:relative;display:flex;align-items:center;gap:10px;min-height:64px;padding:10px 40px 10px 10px;border-radius:18px;background:#fff;box-shadow:0 4px 0 #c7cfd8;cursor:pointer;text-align:left;-webkit-tap-highlight-color:transparent}
+.tile:active{transform:translateY(3px);box-shadow:0 1px 0 #c7cfd8}
+.tile.wide{grid-column:1/-1}
+.tile.locked{background:rgba(255,255,255,.6);box-shadow:0 4px 0 rgba(199,207,216,.6)}
+.tile.locked .tIco{filter:grayscale(1);opacity:.6}
+.tIco{flex:0 0 40px;height:40px;border-radius:12px;background:#f1f4f8;display:flex;align-items:center;justify-content:center;font-size:22px;line-height:1}
+.tIco .mixIco{font-size:20px}.tIco .mixIco.mix-count{font-size:18px}
+.tIco .mixIco.mix-pattern i{width:9px!important;height:9px!important}.tIco .mixIco span{font-size:14px}
+.tTxt{display:flex;flex-direction:column;min-width:0}
+.tTxt b{font:800 15px/1.15 system-ui,sans-serif;color:#22304a}
+.tTxt small{display:flex;align-items:center;gap:3px;margin-top:3px;font:700 13px system-ui,sans-serif;color:#7a8597}
+.tTxt small .ico{width:13px;height:13px}
+.tList{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:10px;background:#eef2f7;color:#5b6577;display:flex;align-items:center;justify-content:center;padding:0}
+.tList .ico{width:18px;height:18px;stroke-width:2}
+.homeStats{margin-top:auto;padding-top:18px;color:#6b4a12;font-weight:800}
 .btn{border:0;border-radius:18px;padding:14px 20px;font-weight:800;font-size:18px;background:#fff;color:#22304a;box-shadow:0 5px 0 #c7cfd8}
 .btn:active{transform:translateY(3px);box-shadow:0 2px 0 #c7cfd8}
 .btn.primary{background:linear-gradient(#ffcf4a,#ffa21f);color:#fff;text-shadow:0 1px 0 #a85a00,0 -1px 0 #a85a00,1px 0 0 #a85a00,-1px 0 0 #a85a00;box-shadow:0 5px 0 #c86f00}
@@ -96,6 +112,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 .mixIco.mix-count{letter-spacing:-1px;color:#2f7fd2}
 .mixIco.mix-pattern i{display:block;width:6px;height:6px;border-radius:50%;background:#e2453c}
 .mixIco.mix-pattern i:nth-child(2){background:#2f7fd2}
+.mixIco.mix-rhythm{gap:2px;align-items:flex-end}
+.mixIco.mix-rhythm i{display:block;width:5px;height:9px;border-radius:3px 3px 1px 1px;background:#e2453c}
+.mixIco.mix-rhythm i:nth-child(2){background:#2f7fd2}.mixIco.mix-rhythm i:nth-child(3){background:#b9c0cc}
+.tIco .mixIco.mix-rhythm i{width:7px!important;height:14px!important}
 .mixTypes{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 10px}
 .mixTypes .chip{display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:7px 12px;font-weight:800;background:#fff;color:#7a8597;box-shadow:0 2px 0 #c7cfd8;opacity:.55}
 .mixTypes .chip.on{opacity:1;color:#2b3a55}
@@ -2165,8 +2185,7 @@ const STR = {
     choose: 'Choose', remove: 'Remove', badgeSaveFailed: 'Could not save the picture (storage full)',
     col_r: 'Red', col_o: 'Orange', col_y: 'Yellow', col_g: 'Green', col_c: 'Cyan', col_b: 'Blue', col_p: 'Purple',
     // strings:letters
-    lettersMode: 'Letter cars', lettersLevel: 'Letters {n}', lettersVerLabel: 'When a letter doesn’t fit yet',
-    lettersVerA: 'Try and go back', lettersVerB: 'Holding bays', lettersVerC: 'Waiting lot',
+    lettersMode: 'Letter cars', lettersLevel: 'Letters {n}',
     lettersMistakes: 'Mistakes', lettersCrashes: 'Crashes', lettersStuck: 'No letter can reach the word now.',
 
     // strings:count
@@ -2176,12 +2195,13 @@ const STR = {
     // strings:pattern
     rhythmName: 'Pattern queue', rhythmPlay: 'Pattern queue · {n}', rhythmLevel: 'Queue {n}', mixType_rhythm: 'Pattern queue', progRhythm: 'Pattern queue',
     rhythmTip: 'People walk up by themselves in a colour pattern. Bring the next car out before they get to the front!',
-    rhythmSpeed: 'Walking', rhythm_slow: 'Slow', rhythm_normal: 'Normal',
+    rhythmSpeed: 'Walking', rhythm_slow: 'Slow', rhythm_normal: 'Normal', rhythm_fast: 'Fast',
 
     // strings:mix
     paradeTitle: 'Pattern parade', paradePlay: 'Pattern parade · {n}', paradeLevel: 'Parade {n}', mixType_parade: 'Parade', progParade: 'Pattern parade',
     tip_parade: 'Keep the parade going! The next car is a secret: follow the colour pattern to pick it.',
     paradeStuck: 'No car can move. Try again!',
+    secPark: 'Parking', secKids: 'Learning', tileMain: 'Classic', tileAfter: 'After level {n}', tileCustom: 'Your settings',
     mixLevels: 'Mixed levels', mixPlay: 'Mixed levels · {n}', mixLevel: 'Mixed {n}',
     mixType_grid: 'Cars', mixType_letters: 'Letters', mixType_count: 'Counting', mixType_pattern: 'Patterns',
 
@@ -2253,8 +2273,7 @@ const STR = {
     choose: 'Pasirinkti', remove: 'Pašalinti', badgeSaveFailed: 'Nepavyko išsaugoti paveikslėlio (atmintis pilna)',
     col_r: 'Raudona', col_o: 'Oranžinė', col_y: 'Geltona', col_g: 'Žalia', col_c: 'Žydra', col_b: 'Mėlyna', col_p: 'Violetinė',
     // strings:letters
-    lettersMode: 'Raidžių mašinos', lettersLevel: 'Raidės {n}', lettersVerLabel: 'Kai raidė dar netinka',
-    lettersVerA: 'Pabando ir grįžta', lettersVerB: 'Laukimo vietos', lettersVerC: 'Laukimo aikštelė',
+    lettersMode: 'Raidžių mašinos', lettersLevel: 'Raidės {n}',
     lettersMistakes: 'Klaidos', lettersCrashes: 'Susidūrimai', lettersStuck: 'Dabar jokia raidė negali pasiekti žodžio.',
 
     // strings:count
@@ -2264,12 +2283,13 @@ const STR = {
     // strings:pattern
     rhythmName: 'Raštų eilė', rhythmPlay: 'Raštų eilė · {n}', rhythmLevel: 'Eilė {n}', mixType_rhythm: 'Raštų eilė', progRhythm: 'Raštų eilė',
     rhythmTip: 'Žmonės ateina patys, spalvų raštu. Atvaryk kitą automobilį, kol jie dar neatėjo į priekį!',
-    rhythmSpeed: 'Ėjimas', rhythm_slow: 'Lėtai', rhythm_normal: 'Įprastai',
+    rhythmSpeed: 'Ėjimas', rhythm_slow: 'Lėtai', rhythm_normal: 'Įprastai', rhythm_fast: 'Greitai',
 
     // strings:mix
     paradeTitle: 'Raštų paradas', paradePlay: 'Raštų paradas · {n}', paradeLevel: 'Paradas {n}', mixType_parade: 'Paradas', progParade: 'Raštų paradas',
     tip_parade: 'Tęsk paradą! Kitas automobilis – paslaptis: sek spalvų raštą ir išsirink jį.',
     paradeStuck: 'Joks automobilis negali pajudėti. Bandyk dar kartą!',
+    secPark: 'Parkavimas', secKids: 'Mokomės', tileMain: 'Klasikinis', tileAfter: 'Po {n} lygio', tileCustom: 'Savi nustatymai',
     mixLevels: 'Mišrūs lygiai', mixPlay: 'Mišrūs lygiai · {n}', mixLevel: 'Mišrus {n}',
     mixType_grid: 'Automobiliai', mixType_letters: 'Raidės', mixType_count: 'Skaičiavimas', mixType_pattern: 'Raštai',
 
@@ -3687,7 +3707,7 @@ class Renderer {
           vc.fang = ang;
           vc.fk = dd > lastStart ? lerp(1, kEnd, (dd - lastStart) / Math.max(1, total - lastStart)) : 1;
         }, () => { vc.mode = 'spot'; vc.fang = 0; });
-        return dur;
+        return this.kids && this.kids.exitGap != null ? Math.min(dur, this.kids.exitGap) : dur; // a kids mode may let cars follow each other closely
       }
       case 'board': {
         const from = this.queuePos(0);
@@ -5126,36 +5146,14 @@ function lettersSave() {
 }
 
 function showLettersLevels(app) {
-  const kl = lettersSave();
-  app.pushEntry();
-  app.setScreen('levels');
-  let cells = '', stars = 0;
-  for (let n = 1; n <= LETTERS_COUNT; n++) {
-    const open = n <= kl.unlocked, b = kl.best[n], s = b ? b.stars : 0;
-    stars += s;
-    cells += `<button class="lvl ${open ? '' : 'locked'}" data-n="${n}" ${open ? '' : 'disabled'}>
-      ${open ? `<span class="num">${n}</span>` : '<span class="num">🔒</span>'}
-      <span class="stars">${[0, 1, 2].map(k => `<i class="${k < s ? 'on' : ''}">${LETTERS_STAR}</i>`).join('')}</span></button>`;
-  }
-  const ver = ['A', 'B', 'C'].map(v => `<button class="seg ${kl.version === v ? 'on' : ''}" data-v="${v}">${lettersEsc(t('lettersVer' + v))}</button>`).join('');
-  document.querySelector('#levels').innerHTML = `
-    <div class="lvHead"><button class="iconbtn light" id="lvBack" aria-label="${lettersEsc(t('back'))}">←</button>
-    <h2>${lettersEsc(t('lettersMode'))}</h2><div class="lvStars"><span class="starIco">${LETTERS_STAR}</span>${stars}</div></div>
-    <div class="ltVer"><div class="ltVerLbl">${lettersEsc(t('lettersVerLabel'))}</div><div class="ltSegs">${ver}</div></div>
-    <div class="lvGrid">${cells}</div>`;
-  document.querySelector('#lvBack').onclick = () => { sfx('click'); app.showHome(); };
-  document.querySelectorAll('#levels .ltSegs .seg').forEach(b => { b.onclick = () => { sfx('click'); kl.version = b.dataset.v; persist(); showLettersLevelsKeep(app); }; });
-  document.querySelectorAll('#levels .lvl:not(.locked)').forEach(b => { b.onclick = () => { sfx('click'); startLetters(app, +b.dataset.n); }; });
-  const cur = document.querySelector(`#levels .lvl[data-n="${Math.min(kl.unlocked, LETTERS_COUNT)}"]`);
-  if (cur) cur.scrollIntoView({ block: 'center' });
+  lettersSave();
+  app.kidsLevelScreen({ id: 'letters', title: t('lettersMode'), count: LETTERS_COUNT, start: n => startLetters(app, n) });
 }
-/** Redraw the list without stacking another history entry. */
-function showLettersLevelsKeep(app) { const pe = app.pushEntry; app.pushEntry = () => {}; try { showLettersLevels(app); } finally { app.pushEntry = pe; } }
 
 function startLetters(app, n) {
   const kl = lettersSave();
   const lv = generateLettersLevel(n);
-  const game = new LettersGame(lv, kl.version, null);
+  const game = new LettersGame(lv, 'A', null); // a letter that doesn't fit yet drives up, tries, and goes back
   app.letters = game;
   app.nextKids = game.hooks;
   app.startGame(lv.grid, 'letters', n);
@@ -5437,7 +5435,11 @@ const RHYTHM_STEPS = [
   { from: 25, pats: [[0, 0, 1, 1]], vis: 1, sign: false, pace: 1200, sizes: [2], block: 2, w: 7, h: 10, rounds: [4, 8] },
   { from: 37, pats: [[0, 1, 1], [0, 1, 0, 2], [0, 0, 1, 2], [0, 1, 2, 2], [0, 0, 1]], vis: 1, sign: false, pace: 1000, sizes: [2, 3], block: 3, w: 8, h: 11, rounds: [6, 8] },
 ];
-const RHYTHM_SPEED = { slow: 1.35, normal: 1 };
+/**
+ * wait = how long (× the level's pace) someone at the front stands before they start waiting;
+ * gap = ms between people when their car is already in a bay, so a well-prepared queue boards briskly.
+ */
+const RHYTHM_SPEED = { slow: { wait: 1.35, gap: 450 }, normal: { wait: 1, gap: 450 }, fast: { wait: 0.8, gap: 300 } };
 const RHYTHM_DRIVE = 1600; // ms a car takes to drive round to the bays in this mode: longer than the gap between people
 const RHYTHM_WAIT3 = 1.0, RHYTHM_WAIT2 = 5.0; // seconds of standing still for 3 / 2 stars
 
@@ -5579,7 +5581,7 @@ function rhythmVisibleNeed(st, vis) {
  */
 function rhythmSim(lv, policy, { speed = 'normal', drive = RHYTHM_DRIVE, react = 300, idleFrom = -1, idleFor = 0 } = {}) {
   const st = createState(lv);
-  const T = lv.pace * RHYTHM_SPEED[speed], dt = 50;
+  const T = lv.pace * RHYTHM_SPEED[speed].wait, G = RHYTHM_SPEED[speed].gap, dt = 25;
   const arrive = {};
   let now = 0, lastBoard = -1e9, started = false, wait = 0, nextAct = 0;
   const ready = s => arrive[st.spots[s].car] <= now;
@@ -5591,10 +5593,8 @@ function rhythmSim(lv, policy, { speed = 'normal', drive = RHYTHM_DRIVE, react =
       else { const need = rhythmVisibleNeed(st, st.mq || st.queue.length); if (need) i = rhythmNextCar(st, lv.order, need); }
       if (i >= 0) { const ev = tap(st, i); if (ev.length && ev[0].t === 'exit') { arrive[i] = now + drive; nextAct = now + react; } }
     }
-    if (now - lastBoard >= T) {
-      if (boardSpot(st, ready) >= 0) { boardOne(st, ready); lastBoard = now; started = true; }
-      else if (started) wait += dt;
-    }
+    if (now - lastBoard >= G && boardSpot(st, ready) >= 0) { boardOne(st, ready); lastBoard = now; started = true; }
+    else if (started && now - lastBoard >= T && boardSpot(st, ready) < 0) wait += dt;
     if (st.status === 'play' && boardSpot(st) < 0 && freeSpot(st) < 0) pacedEndCheck(st);
     now += dt;
   }
@@ -5605,7 +5605,7 @@ function rhythmSim(lv, policy, { speed = 'normal', drive = RHYTHM_DRIVE, react =
 /** Per-player settings and progress. */
 function rhythmSave() {
   const p = kidsProgress('rhythm');
-  if (!p.speed) p.speed = 'normal';
+  if (!RHYTHM_SPEED[p.speed]) p.speed = 'normal';
   return p;
 }
 
@@ -5613,13 +5613,15 @@ function rhythmSave() {
 class RhythmRun {
   constructor(app, lv) {
     this.app = app; this.lv = lv;
-    this.T = lv.pace * RHYTHM_SPEED[rhythmSave().speed];
+    const sp = RHYTHM_SPEED[rhythmSave().speed] || RHYTHM_SPEED.normal;
+    this.T = lv.pace * sp.wait; this.G = sp.gap;
     this.clock = 0; this.lastBoard = -1e9; this.started = false;
     this.wait = 0; this.front = 0; // seconds stood still in total, and for the person at the front
     this.hooks = {
       frame: (r, now, dt) => this.frame(r, dt),
       drawOver: (r, ctx, now) => this.drawOver(r, ctx, now),
       driveDur: RHYTHM_DRIVE / 1000,
+      exitGap: 0.4, // cars brought out together drive round one behind the other, not one after the other
       noIdleFaces: true,
     };
   }
@@ -5638,18 +5640,17 @@ class RhythmRun {
     const ms = dt * 1000;
     this.clock += ms;
     const ready = s => { const vc = r.vis.cars[st.spots[s].car]; return vc && vc.mode === 'spot'; };
-    if (this.clock - this.lastBoard >= this.T) {
-      if (boardSpot(st, ready) >= 0) {
-        const ev = boardOne(st, ready);
-        this.lastBoard = this.clock; this.started = true; this.front = 0;
-        r.play(ev);
-        this.app.refreshHud();
-      } else if (this.started) {
-        const before = Math.floor(this.wait * 2);
-        this.wait += dt; this.front += dt;
-        if (Math.floor(this.wait * 2) !== before) this.app.refreshHud(); // the score drops while people wait
-        if (boardSpot(st) < 0 && freeSpot(st) < 0) { const ev = pacedEndCheck(st); if (ev.length) r.play(ev); }
-      }
+    // people step in briskly while their car is there; with no car, the front person gets T before they start waiting
+    if (this.clock - this.lastBoard >= this.G && boardSpot(st, ready) >= 0) {
+      const ev = boardOne(st, ready);
+      this.lastBoard = this.clock; this.started = true; this.front = 0;
+      r.play(ev);
+      this.app.refreshHud();
+    } else if (this.started && this.clock - this.lastBoard >= this.T && boardSpot(st, ready) < 0) {
+      const before = Math.floor(this.wait * 2);
+      this.wait += dt; this.front += dt;
+      if (Math.floor(this.wait * 2) !== before) this.app.refreshHud(); // the score drops while people wait
+      if (boardSpot(st) < 0 && freeSpot(st) < 0) { const ev = pacedEndCheck(st); if (ev.length) r.play(ev); }
     }
   }
 
@@ -5713,7 +5714,7 @@ function rhythmLevels(app) {
   const p = rhythmSave();
   app.kidsLevelScreen({
     id: 'rhythm', title: t('rhythmName'), start: n => startRhythm(app, n),
-    extra: `<div class="mixTypes rhythmSpeed"><span class="rhythmSpeedLbl">${t('rhythmSpeed')}</span>${['slow', 'normal'].map(s => `<button class="chip ${p.speed === s ? 'on' : ''}" data-speed="${s}">${t('rhythm_' + s)}</button>`).join('')}</div>`,
+    extra: `<div class="mixTypes rhythmSpeed"><span class="rhythmSpeedLbl">${t('rhythmSpeed')}</span>${['slow', 'normal', 'fast'].map(s => `<button class="chip ${p.speed === s ? 'on' : ''}" data-speed="${s}">${t('rhythm_' + s)}</button>`).join('')}</div>`,
     onExtra: root => root.querySelectorAll('[data-speed]').forEach(b => {
       b.onclick = () => {
         p.speed = b.dataset.speed; persist(); sfx('click');
@@ -6169,6 +6170,7 @@ const ICON = {
   rescue: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="m5.6 5.6 3.6 3.6M14.8 14.8l3.6 3.6M18.4 5.6l-3.6 3.6M9.2 14.8l-3.6 3.6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
 };
@@ -6267,55 +6269,42 @@ class App {
     if (!fromPop && this.hasEntry) { this.hasEntry = false; this.skipPop = true; history.back(); }
     const next = Math.min(save.unlocked, LEVELS.length);
     const tot = totals();
+    const kidsNext = id => kidsProgress(id).unlocked;
+    // every way to play is one tile: tap plays its next level, the small grid button opens its level list
+    const tiles = {
+      park: [
+        { id: 'main', ico: '🚗', name: t('tileMain'), sub: t('level', { n: next }), play: () => this.startLevel(next), list: () => this.showLevels() },
+        { id: 'endless', ico: '♾️', name: t('endless'), sub: this.endlessOpen() ? t('level', { n: save.endless.next }) : t('tileAfter', { n: ENDLESS_AFTER }), locked: !this.endlessOpen(),
+          play: () => (this.endlessOpen() ? this.startEndless(save.endless.next) : this.modal({ title: t('endless'), body: `<p>${esc(t('endlessLocked', { n: ENDLESS_AFTER }))}</p>`, buttons: [{ label: t('ok'), cls: 'primary' }] })) },
+        { id: 'free', ico: '🅿️', name: t('freeParking'), sub: this.freeOpen() ? t('level', { n: save.free.next }) : t('tileAfter', { n: FREE_AFTER }), locked: !this.freeOpen(),
+          play: () => (this.freeOpen() ? this.startFree(save.free.next) : this.modal({ title: t('freeParking'), body: `<p>${esc(t('freeLocked', { n: FREE_AFTER }))}</p>`, buttons: [{ label: t('ok'), cls: 'primary' }] })) },
+        { id: 'custom', ico: '🛠️', name: t('customLevel'), sub: t('tileCustom'), play: () => this.showCustom() },
+      ],
+      kids: [
+        { id: 'letters', mix: 'letters', name: t('lettersMode'), n: Math.min(kidsNext('letters'), LETTERS_COUNT), play: n => startLetters(this, n), list: () => showLettersLevels(this) },
+        { id: 'count', mix: 'count', name: t('countMode'), n: Math.min(this.countSave().unlocked, COUNT_LEVELS), play: n => this.startCount(n), list: () => this.showCountLevels() },
+        ...Object.entries(KIDS_REG).map(([id, m]) => ({ id, mix: id, name: t(m.progLabel), n: kidsNext(id), play: n => m.start(this, n), list: () => m.showLevels(this) })),
+        { id: 'mix', ico: '🎲', name: t('mixLevels'), n: this.mixSave().unlocked, play: n => this.startMix(n), list: () => this.showMixLevels(), wide: true },
+      ],
+    };
+    for (const k of tiles.kids) k.sub = t('level', { n: k.n });
+    const tileHtml = o => `<div class="tile ${o.locked ? 'locked' : ''} ${o.wide ? 'wide' : ''}" id="ht_${o.id}" role="button" tabindex="0">
+        <span class="tIco">${o.mix ? `<span class="mixIco mix-${o.mix}">${mixIcon(o.mix)}</span>` : o.ico}</span>
+        <span class="tTxt"><b>${esc(o.name)}</b><small>${o.locked ? svg('lock', 'small') : ''}${esc(o.sub)}</small></span>
+        ${o.list ? `<button class="tList" aria-label="${esc(t('levels'))}">${svg('grid')}</button>` : ''}</div>`;
     $('#home').innerHTML = `
       <div class="homeTop">${profileChipHtml()}<button class="iconbtn light" id="hSettings" aria-label="${esc(t('settings'))}">${svg('gear')}</button></div>
       <div class="logoWrap"><img class="logoArt" src="${this.homeArt}" alt=""><h1 class="logo">Car<span>Sorter</span></h1></div>
-      <div class="homeBtns">
-        <button class="btn big primary" id="hPlay">${esc(t('playLevel', { n: next }))}</button>
-        <button class="btn" id="hLevels">${esc(t('levels'))}</button>
-        <button class="btn" id="hCustom">${esc(t('customLevel'))}</button>
-        <button class="btn" id="hEndless">${esc(this.endlessOpen() ? t('endlessPlay', { n: save.endless.next }) : t('endless'))}</button>
-        <button class="btn" id="hFree">${esc(this.freeOpen() ? t('freePlay', { n: save.free.next }) : t('freeParking'))}</button>
-        <!-- home:letters -->
-        <button class="btn" id="hLetters">${esc(t('lettersMode'))}</button>
-
-        <!-- home:count -->
-        <button class="btn" id="hCount">${esc(t('countMode'))}</button>
-
-        <!-- home:pattern -->
-        ${Object.entries(KIDS_REG).map(([id, m]) => `<button class="btn" id="hk_${id}">${esc(m.homeLabel())}</button>`).join('')}
-
-        <!-- home:mix -->
-        <button class="btn" id="hMix">${esc(t('mixPlay', { n: this.kidsSave('mix').unlocked }))}</button>
-
-      </div>
+      <div class="homeSec"><h3>${esc(t('secPark'))}</h3><div class="tiles">${tiles.park.map(tileHtml).join('')}</div></div>
+      <div class="homeSec"><h3>${esc(t('secKids'))}</h3><div class="tiles">${tiles.kids.map(tileHtml).join('')}</div></div>
       <div class="homeStats"><span class="starIco">${STAR}</span> ${tot.stars} / ${LEVELS.length * 3} &nbsp;·&nbsp; ${esc(t('totalScore'))}: ${tot.score.toLocaleString(getLang() === 'lt' ? 'lt-LT' : 'en-GB')}</div>`;
-    $('#hPlay').onclick = () => { sfx('click'); this.startLevel(next); };
-    $('#hLevels').onclick = () => { sfx('click'); this.showLevels(); };
-    $('#hCustom').onclick = () => { sfx('click'); this.showCustom(); };
-    $('#hEndless').onclick = () => {
-      sfx('click');
-      if (this.endlessOpen()) this.startEndless(save.endless.next);
-      else this.modal({ title: t('endless'), body: `<p>${esc(t('endlessLocked', { n: ENDLESS_AFTER }))}</p>`, buttons: [{ label: t('ok'), cls: 'primary' }] });
-    };
-    $('#hFree').onclick = () => {
-      sfx('click');
-      if (this.freeOpen()) this.startFree(save.free.next);
-      else this.modal({ title: t('freeParking'), body: `<p>${esc(t('freeLocked', { n: FREE_AFTER }))}</p>`, buttons: [{ label: t('ok'), cls: 'primary' }] });
-    };
-    $('#hSettings').onclick = () => { sfx('click'); this.openSettings(); }; // replaced below: hold for the parent screen
-    // home-handlers:letters
-    $('#hLetters').onclick = () => { sfx('click'); showLettersLevels(this); };
-
-    // home-handlers:count
-    $('#hCount').onclick = () => { sfx('click'); this.showCountLevels(); };
-
-    // home-handlers:pattern
-    for (const [id, m] of Object.entries(KIDS_REG)) $('#hk_' + id).onclick = () => { sfx('click'); m.showLevels(this); };
-
-    // home-handlers:mix
-    $('#hMix').onclick = () => { sfx('click'); this.showMixLevels(); };
-
+    for (const o of [...tiles.park, ...tiles.kids]) {
+      const el = $('#ht_' + o.id);
+      el.onclick = e => {
+        sfx('click');
+        if (o.list && e.target.closest('.tList')) o.list(); else o.play(o.n);
+      };
+    }
     // home-handlers:profiles
     $('#hProfile').onclick = () => { sfx('click'); openPlayers(this); };
     wireParentHold($('#hSettings'), () => { sfx('click'); this.openSettings(); }, () => { sfx('click'); openParent(this); });
@@ -6338,7 +6327,7 @@ class App {
     }
     $('#levels').innerHTML = `
       <div class="lvHead"><button class="iconbtn light" id="lvBack" aria-label="${esc(t('back'))}">${svg('back')}</button>
-      <h2>${esc(t('levels'))}</h2><div class="lvStars"><span class="starIco">${STAR}</span>${tot.stars}</div></div>
+      <h2>${esc(t('tileMain'))}</h2><div class="lvStars"><span class="starIco">${STAR}</span>${tot.stars}</div></div>
       <div class="lvGrid">${cells}</div>`;
     $('#lvBack').onclick = () => { sfx('click'); this.showHome(); };
     $('#levels').querySelectorAll('.lvl:not(.locked)').forEach(b => { b.onclick = () => { sfx('click'); this.startLevel(+b.dataset.n); }; });
@@ -6625,30 +6614,18 @@ class App {
   }
 
   showCountLevels() {
-    this.pushEntry();
-    this.setScreen('levels');
     const C = this.countSave();
-    let stars = 0, cells = '';
-    for (const k in C.best) stars += C.best[k].stars;
-    for (let n = 1; n <= COUNT_LEVELS; n++) {
-      const open = n <= C.unlocked;
-      const b = C.best[n], s = b ? b.stars : 0;
-      cells += `<button class="lvl ${open ? '' : 'locked'}" data-n="${n}" ${open ? '' : 'disabled'}>
-        ${open ? `<span class="num">${n}</span>` : svg('lock', 'small')}
-        <span class="stars">${[0, 1, 2].map(k => `<i class="${k < s ? 'on' : ''}">${STAR}</i>`).join('')}</span></button>`;
-    }
-    $('#levels').innerHTML = `
-      <div class="lvHead"><button class="iconbtn light" id="lvBack" aria-label="${esc(t('back'))}">${svg('back')}</button>
-      <h2>${esc(t('countMode'))}</h2><div class="lvStars"><span class="starIco">${STAR}</span>${stars}</div></div>
-      <div class="cntOpts"><span>${esc(t('showNumbers'))}</span><div class="seg"><button data-v="1" class="${C.showNumbers ? 'on' : ''}">${esc(t('on'))}</button><button data-v="0" class="${C.showNumbers ? '' : 'on'}">${esc(t('off'))}</button></div></div>
-      <div class="lvGrid">${cells}</div>`;
-    $('#lvBack').onclick = () => { sfx('click'); this.showHome(); };
-    $('#levels').querySelectorAll('.cntOpts button').forEach(b => {
-      b.onclick = () => { sfx('click'); C.showNumbers = b.dataset.v === '1'; persist(); this.showCountLevels(); };
+    const opt = v => `<button class="chip ${C.showNumbers === v ? 'on' : ''}" data-num="${v ? 1 : 0}">${esc(t(v ? 'on' : 'off'))}</button>`;
+    this.kidsLevelScreen({
+      id: 'count', title: t('countMode'), count: COUNT_LEVELS, start: n => this.startCount(n),
+      extra: `<div class="mixTypes rhythmSpeed"><span class="rhythmSpeedLbl">${esc(t('showNumbers'))}</span>${opt(true)}${opt(false)}</div>`,
+      onExtra: root => root.querySelectorAll('[data-num]').forEach(b => {
+        b.onclick = () => {
+          C.showNumbers = b.dataset.num === '1'; persist(); sfx('click');
+          root.querySelectorAll('[data-num]').forEach(o => o.classList.toggle('on', o === b));
+        };
+      }),
     });
-    $('#levels').querySelectorAll('.lvl:not(.locked)').forEach(b => { b.onclick = () => { sfx('click'); this.startCount(+b.dataset.n); }; });
-    const cur = $('#levels').querySelector(`.lvl[data-n="${Math.min(C.unlocked, COUNT_LEVELS)}"]`);
-    if (cur) cur.scrollIntoView({ block: 'center' });
   }
 
   startCount(n) {
@@ -7268,8 +7245,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(); });
       });
     }).catch(() => { /* offline support unavailable */ });
-    let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    // reload only when an update takes over, not when the very first install starts looking after the page
+    let reloaded = !navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } else reloaded = true; });
   });
 }
 /** @type {any} */ (window).__app = app;
