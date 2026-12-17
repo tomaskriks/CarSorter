@@ -3205,11 +3205,29 @@ function cntMemberPos(r, s, sc) { const p = r.queuePos(s + 0.2); return { x: p.x
 function cntDrawQueue(r, ctx, now) {
   const V = r.vis, L = r.L, d = r.dpr;
   const lay = cntQueueLayout(r);
+  // people walk to their place in the line instead of jumping there: at a steady pace, each starting a moment
+  // after the person in front of them, so the line shuffles up as the front group gets in
+  const dt = Math.min(0.1, Math.max(0, (now - (V.cnt.drawT || now)) / 1000)); V.cnt.drawT = now;
+  const speed = 6.5 * r.speedK(), grow = 2.5 * r.speedK();
+  let order = 0;
+  for (const { G, ppl } of lay) {
+    if (!G.cur) G.cur = ppl.map(p => ({ s: p.s + (V.cnt.walkIn ? 3 : 0), sc: p.sc, ts: p.s, at: now }));
+    ppl.forEach((p, m) => {
+      const c = G.cur[m];
+      if (c.ts !== p.s) { c.ts = p.s; c.at = now + order * 45 / r.speedK(); }
+      if (now >= c.at) {
+        c.s += Math.sign(p.s - c.s) * Math.min(Math.abs(p.s - c.s), speed * dt);
+        c.sc += Math.sign(p.sc - c.sc) * Math.min(Math.abs(p.sc - c.sc), grow * dt);
+      }
+      order++;
+    });
+  }
+  V.cnt.walkIn = true; // groups that come into view later walk in from further back
   for (let j = lay.length - 1; j >= 0; j--) {
     const { G, ppl, front } = lay[j];
     if (G.away) continue;
     const P = PALETTE[G.color];
-    const pos = ppl.map(p => cntMemberPos(r, p.s, p.sc));
+    const pos = ppl.map((p, m) => cntMemberPos(r, G.cur[m].s, G.cur[m].sc));
     // linked hands: an arm from each person to the next
     ctx.strokeStyle = P.dark; ctx.lineCap = 'round';
     for (let m = 0; m + 1 < pos.length; m++) {
@@ -3221,7 +3239,8 @@ function cntDrawQueue(r, ctx, now) {
     for (let m = pos.length - 1; m >= 0; m--) {
       const p = pos[m];
       const sp = personSprite(p.h * d, G.color);
-      const bob = front ? Math.sin(now / 220 + m * 0.9) * 1.4 : 0;
+      const walking = Math.abs(G.cur[m].s - ppl[m].s) > 0.02;
+      const bob = walking ? -Math.abs(Math.sin(now / 90 + m * 1.3)) * p.h * 0.08 : front ? Math.sin(now / 220 + m * 0.9) * 1.4 : 0;
       ctx.drawImage(sp.img, p.x - sp.ox / d, p.y - sp.oy / d + bob, sp.img.width / d, sp.img.height / d);
     }
   }
@@ -3290,7 +3309,7 @@ function cntEvent(r, e, fx) {
     const G = V.cnt.groups[e.group];
     G.away = true;
     e.seats.forEach((seat, m) => {
-      const p = lay && lay.k === e.group ? cntMemberPos(r, lay.ppl[m].s, 1) : r.queuePos(0);
+      const c = G.cur && G.cur[m], p = c ? cntMemberPos(r, c.s, c.sc) : lay && lay.k === e.group ? cntMemberPos(r, lay.ppl[m].s, 1) : r.queuePos(0);
       r.flyers.push({ car: e.car, seat, color: e.color, t0: r.now + m * 70 / r.speedK(), dur: 240 / r.speedK(), fx: p.x, fy: p.y - L.persH * 0.78 });
     });
     V.cnt.gi = e.group + 1;
@@ -5755,14 +5774,14 @@ registerKidsMode('rhythm', {
 const PARADE_COLOURS = ['r', 'b', 'y', 'g', 'p'];
 /**
  * from: first level of the step · pats: patterns (indexes into the level's colours) · shown(P): example cars already
- * in the parade · rounds: parade length in rounds · bays: side bays · size: lot · block: 'free' | 'light' | 'may' · spares
+ * in the parade · rounds: parade length in rounds · bays: side bays · size: lot · block: 'free' | 'light' | 'may'
  */
 const PARADE_STEPS = [
-  { from: 1, pats: [[0, 1]], shown: P => 2 * P, rounds: 5, bays: 3, size: [6, 8], block: 'free', spares: 0 },
-  { from: 6, pats: [[0, 0, 1]], shown: P => P, rounds: 4, bays: 3, size: [7, 10], block: 'free', spares: 0 },
-  { from: 12, pats: [[0, 1, 2]], shown: P => P, rounds: 4, bays: 3, size: [7, 10], block: 'light', spares: 0 },
-  { from: 20, pats: [[0, 0, 1, 1]], shown: P => P, rounds: 4, bays: 2, size: [7, 10], block: 'may', spares: 0 },
-  { from: 30, pats: [[0, 1, 1], [0, 1, 0, 2], [0, 0, 1, 2], [0, 1, 2, 1], [0, 1, 1, 2]], shown: P => P + Math.floor(P / 2), rounds: 4, bays: 2, size: [8, 11], block: 'may', spares: 2 },
+  { from: 1, pats: [[0, 1]], shown: P => 2 * P, rounds: 5, bays: 3, size: [6, 8], block: 'free' },
+  { from: 6, pats: [[0, 0, 1]], shown: P => P, rounds: 4, bays: 3, size: [7, 10], block: 'free' },
+  { from: 12, pats: [[0, 1, 2]], shown: P => P, rounds: 4, bays: 3, size: [7, 10], block: 'light' },
+  { from: 20, pats: [[0, 0, 1, 1]], shown: P => P, rounds: 4, bays: 2, size: [7, 10], block: 'may' },
+  { from: 30, pats: [[0, 1, 1], [0, 1, 0, 2], [0, 0, 1, 2], [0, 1, 2, 1], [0, 1, 1, 2]], shown: P => P + Math.floor(P / 2), rounds: 4, bays: 2, size: [8, 11], block: 'may' },
 ];
 function paradeStep(n) { return PARADE_STEPS.filter(s => n >= s.from).length; }
 
@@ -5782,7 +5801,7 @@ function paradeLine(c, w, h) {
 }
 
 /**
- * Place cars backwards from the removal order (spares first, then the parade cars in order), so that order always works:
+ * Place cars backwards from the removal order (the parade cars in order), so that order always works:
  * a car only ever blocks cars that leave after it. mode: 'free' (never blocks), 'may' (often blocks), 'must' (blocks).
  */
 function paradePlace(r, w, h, items) {
@@ -5808,36 +5827,37 @@ function paradePlace(r, w, h, items) {
     if (it.mode === 'must' || (it.mode === 'may' && r() < 0.7)) { cands.sort((p, q) => q.blocks - p.blocks); pick = cands[Math.floor(r() * Math.min(3, cands.length))]; }
     else pick = cands[Math.floor(r() * cands.length)];
     for (const [x, y] of pick.cells) occ.add(y * w + x);
-    placed.push({ ...pick.c, line: pick.line, color: it.color, spare: it.spare });
+    placed.push({ ...pick.c, line: pick.line, color: it.color });
   }
   return placed.reverse();
 }
 
-/** Level n: deterministic; always finishable by taking blocking spares first, then the parade cars in order. */
+/** Whole rounds of the pattern per lane row (rows are at most 8 slots), so a row never splits a round. */
+function paradeRoundsPerRow(P) { return Math.max(1, Math.floor(8 / P)); }
+
+/** Level n: deterministic; always finishable by taking the parade cars in order. */
 function generateParadeLevel(n) {
   const S = PARADE_STEPS[paradeStep(n) - 1], step = paradeStep(n);
   const r0 = paradeRng(51001 + n * 7919);
   const pattern = S.pats[Math.floor(r0() * S.pats.length)];
   const P = pattern.length, k = Math.max(...pattern) + 1;
   const cols = paradeShuffle(r0, PARADE_COLOURS.slice()).slice(0, k);
-  const rounds = S.rounds + (step <= 3 && n - S.from >= 3 ? 1 : 0);
+  const rounds = Math.min(2 * paradeRoundsPerRow(P), S.rounds + (step <= 3 && n - S.from >= 3 ? 1 : 0)); // two lane rows at most
   const total = P * rounds, shown = Math.min(S.shown(P), total - P);
   const seq = Array.from({ length: total }, (_, j) => cols[pattern[j % P]]);
-  const others = PARADE_COLOURS.filter(c => !cols.includes(c));
   const [w, h] = S.size;
   for (let attempt = 0; attempt < 80; attempt++) {
     const r = paradeRng(61001 + n * 7919 + attempt * 104729);
     const items = [];
-    for (let s = 0; s < S.spares; s++) items.push({ color: others[s % others.length], spare: true, mode: 'must' });
     for (let j = shown; j < total; j++) {
       const mode = S.block === 'free' ? 'free' : S.block === 'light' ? (r() < 0.3 ? 'may' : 'free') : 'may';
-      items.push({ color: seq[j], spare: false, mode });
+      items.push({ color: seq[j], mode });
     }
     const cars = paradePlace(r, w, h, items);
     if (!cars) continue;
     cars.forEach((c, i) => { c.i = i; c.seats = SEATS_BY_LEN[2]; c.where = 'lot'; });
     const grid = { w, h, s: 0, c: encodeCars(cars), q: '' };
-    const lv = { kind: 'parade', n, step, pattern, cols, seq, shown, bays: S.bays, spare: cars.map(c => !!c.spare), grid };
+    const lv = { kind: 'parade', n, step, pattern, cols, seq, shown, bays: S.bays, grid };
     if (!paradeCheck(lv)) continue;
     return lv;
   }
@@ -5889,7 +5909,7 @@ class ParadeGame {
   blocksNeeded(c) {
     const st = this.st, need = this.need();
     const lot = st.cars.filter(o => o.where === 'lot');
-    const todo = lot.filter(o => !this.lv.spare[o.i] && o.color === need && o !== c), seen = new Set(todo);
+    const todo = lot.filter(o => o.color === need && o !== c), seen = new Set(todo);
     while (todo.length) {
       const o = todo.pop();
       for (const q of lot) {
@@ -5900,13 +5920,6 @@ class ParadeGame {
     }
     return false;
   }
-  /** A spare is in the way if it blocks a parade car, or another spare that does. */
-  blocksAny(c, seen = new Set()) {
-    seen.add(c);
-    return this.st.cars.some(o => o !== c && o.where === 'lot' && !seen.has(o) && this.inWay(c, o)
-      && (!this.lv.spare[o.i] || this.blocksAny(o, seen)));
-  }
-
   tap(i) {
     const st = this.st;
     if (this.done) return [];
@@ -5914,23 +5927,21 @@ class ParadeGame {
     if (!c || c.where !== 'lot') return [];
     const p = exitPath(st, c);
     if (!p.ok) { this.crashes++; return [{ t: 'bump', car: i, dist: p.cells.length, hit: p.hit, squeeze: !!p.squeeze }]; }
-    const spare = this.lv.spare[i];
-    if (!spare && c.color === this.need()) {
+    if (c.color === this.need()) {
       const slot = this.pos;
       c.where = 'spot'; this.slotCar[slot] = i; this.pos++;
       return [{ t: 'exit', car: i, spot: slot, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } }, { t: 'pjoin', car: i }, ...this.advance()];
     }
-    if (spare) {
-      const h = this.blocksAny(c) ? [] : this.miss();
-      c.where = 'gone';
-      return [{ t: 'poff', car: i }, ...h, ...this.stuckCheck()];
-    }
-    // a parade colour, but not the next one: wait in a side bay (excused if it was in the way)
-    const k = this.freeHold();
-    if (k < 0) return [{ t: 'refuse', car: i }, ...this.miss(), ...this.stuckCheck()];
-    const h = this.blocksNeeded(c) ? [] : this.miss();
+    // not the next colour: it drives up to the secret slot and shakes "no". Before the hint it then waits in a side bay
+    // (and joins by itself later); once the colour has been shown, or with no bay free, it goes back to its place.
+    // A car that stood in the way of the next colour is excused, and keeps a bay when one is free.
+    const excused = this.blocksNeeded(c), k = this.freeHold();
+    const toBay = k >= 0 && (excused || this.hint !== this.pos);
+    const h = excused ? [] : this.miss();
+    const tryEv = { t: 'exit', car: i, spot: this.pos, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } };
+    if (!toBay) return [tryEv, { t: 'pno', car: i, slot: this.pos, back: true }, ...h, ...this.stuckCheck()];
     this.hold[k] = i; c.where = 'spot';
-    return [{ t: 'exit', car: i, spot: 100 + k, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } }, ...h, ...this.stuckCheck()];
+    return [tryEv, { t: 'pno', car: i, slot: this.pos, to: 100 + k }, ...h, ...this.stuckCheck()];
   }
 
   /** After a car joins: side-bay cars whose colour is now next join too; a full parade wins. */
@@ -5953,13 +5964,13 @@ class ParadeGame {
     return ev;
   }
 
-  /** Lost only when nothing can move: no free car of the next colour, no free spare, no free car with a bay to go to. */
+  /** Lost only when nothing can move: no free car of the next colour, and no free car with a bay to go to. */
   stuckCheck() {
     if (this.done) return [];
     const st = this.st, g = buildGrid(st), need = this.need(), room = this.freeHold() >= 0;
     for (const c of st.cars) {
       if (c.where !== 'lot' || !exitPath(st, c, g).ok) continue;
-      if (this.lv.spare[c.i] || c.color === need || room) return [];
+      if (c.color === need || room) return [];
     }
     this.done = true;
     return [{ t: 'lose' }];
@@ -5971,9 +5982,11 @@ const PARADE_FONT = 'system-ui, sans-serif';
 
 /** Renderer hooks: the parade lane and side bays replace the queue and the bays. */
 function paradeHooks(game) {
-  const total = game.lv.seq.length;
-  const cols = total <= 8 ? total : Math.ceil(total / 2), rows = Math.ceil(total / cols);
-  const bayCols = Math.ceil(game.lv.bays / rows);
+  const total = game.lv.seq.length, P = game.lv.pattern.length, rounds = Math.ceil(total / P);
+  const rpr = Math.min(rounds, paradeRoundsPerRow(P)), rows = Math.ceil(rounds / rpr);
+  const GAP = 0.3; // space between rounds, in slots
+  const laneW = rpr * P + (rpr - 1) * GAP;
+  const bayCols = Math.ceil(game.lv.bays / rows), unitsW = laneW + 0.45 + bayCols;
   const fake = c => ({ len: 2, seats: 4, color: c, filled: [c, c, c, c], flip: 1 });
   const H = {
     noQueue: true,
@@ -5981,22 +5994,30 @@ function paradeHooks(game) {
       L.pRowH = Math.round(Math.max(64, Math.min(96, Hh * (rows > 1 ? 0.1 : 0.13))));
       L.spotsY = L.queueY + L.queueH + 4; // the queue of people stands above the parade lane
       L.spotsH = rows * L.pRowH + 6;
-      L.colW = Math.min(76, (W - 14) / (cols + bayCols + 0.45));
+      L.colW = Math.min(76, (W - 14) / unitsW);
       L.slotW = L.colW;
     },
     layoutDone(r, L) {
       L.spotCs = Math.min(L.cs * 1.5, (L.pRowH - 16) / 1.6, (L.colW - 10) / 0.64);
     },
     bayRect(r, i) {
-      const L = r.L, x0 = (r.cssW - (cols + bayCols + 0.45) * L.colW) / 2;
+      const L = r.L, x0 = (r.cssW - unitsW * L.colW) / 2;
       let col, row;
-      if (i >= 100) { col = cols + 0.45 + Math.floor((i - 100) / rows); row = (i - 100) % rows; } else { col = i % cols; row = Math.floor(i / cols); }
+      if (i >= 100) { col = laneW + 0.45 + Math.floor((i - 100) / rows); row = (i - 100) % rows; }
+      else { const rd = Math.floor(i / P); row = Math.floor(rd / rpr); col = (rd % rpr) * (P + GAP) + (i % P); }
       return { x: x0 + col * L.colW + 2, y: L.spotsY + row * L.pRowH + 2, w: L.colW - 4, h: L.pRowH - 4 };
     },
     drawStatic() { /* the lane is drawn live: it changes as the parade grows */ },
     drawUnder(r, ctx, now) {
       const L = r.L;
       const lk = game.view.leaveT == null ? 0 : (now - game.view.leaveT) / 700;
+      // every round of the pattern sits in its own box, so you can see where the pattern starts again
+      for (let rd = 0; rd < rounds; rd++) {
+        const a = r.bayRect(rd * P), b = r.bayRect(Math.min(total, rd * P + P) - 1);
+        ctx.fillStyle = rd % 2 ? 'rgba(70,120,200,0.20)' : 'rgba(255,255,255,0.30)';
+        rrect(ctx, a.x - 3, a.y - 1, b.x + b.w - a.x + 6, a.h + 2, 12); ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(60,85,130,0.35)'; ctx.stroke();
+      }
       for (let i = 0; i < total; i++) {
         const b = r.bayRect(i), filled = i < game.lv.shown || game.slotCar[i] != null;
         ctx.fillStyle = filled ? 'rgba(255,255,255,0.82)' : 'rgba(255,255,255,0.55)';
@@ -6037,18 +6058,17 @@ function paradeHooks(game) {
           return 0.25;
         }
         case 'phint': game.view.hintT = r.now; sfx('pop'); vibrate(15); return 0;
-        case 'phop': { // a car waiting in a side bay joins the parade
-          const from = r.spotPose(vc, e.from);
-          vc.mode = 'fly'; vc.fk = 1; vc.fang = 0; vc.fx = from.x; vc.fy = from.y;
-          r.anim(0.5, p => {
-            const to = r.spotPose(vc, e.to), q = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-            vc.fx = from.x + (to.x - from.x) * q; vc.fy = from.y + (to.y - from.y) * q - Math.sin(Math.PI * q) * L.spotCs * 0.6;
-            vc.fk = L.spotCs / L.cs;
-          }, () => { vc.mode = 'spot'; vc.spot = e.to; });
-          sfx('pop');
-          return 0.5;
+        case 'phop': paradeHopAnim(r, vc, e.from, e.to); return 0.5; // a car waiting in a side bay joins the parade
+        case 'pno': { // shakes its head at the secret slot, then hops to a side bay or flies back to its place
+          sfx('refuse'); vibrate(15);
+          const off = { x: 0, y: 0 }; vc.rattle = off;
+          r.anim(0.6, p => { off.x = Math.sin(p * Math.PI * 8) * (1 - p) * 0.12 * L.spotCs; }, () => {
+            if (vc.rattle === off) vc.rattle = null;
+            if (e.back) paradeFlyBack(r, vc, e.slot);
+            else paradeHopAnim(r, vc, e.slot, e.to);
+          });
+          return 1.2;
         }
-        case 'poff': return paradeOffAnim(r, vc);
         case 'pwin': { // the whole parade drives off
           game.view.leaveT = r.now;
           sfx('full'); vibrate([20, 40, 20]);
@@ -6101,31 +6121,27 @@ function paradeDrawQueue(r, ctx, now, game) {
   ctx.fillText(t('paradeLeft'), sx + sw / 2, sy + shh * 0.76);
 }
 
-/** A spare leaves for good: along the road and off the side of the screen. */
-function paradeOffAnim(r, vc) {
-  const L = r.L;
-  const pts = r.roadRoute(vc, 0); pts.pop(); pts.pop();
-  vc.mode = 'fly'; vc.fk = 1; vc.lifted = 0;
-  sfx('driveoff', vc.len);
-  const last = pts[pts.length - 1];
-  pts.push({ x: last.x < r.cssW / 2 ? -L.cs * 3 : r.cssW + L.cs * 3, y: last.y });
-  const seg = []; let tot = 0;
-  for (let k = 1; k < pts.length; k++) { const l = Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y); seg.push(l); tot += l; }
-  const at = dd => {
-    for (let k = 0; k < seg.length; k++) {
-      if (dd <= seg[k] || k === seg.length - 1) { const q = seg[k] ? Math.min(1, dd / seg[k]) : 1; return { x: pts[k].x + (pts[k + 1].x - pts[k].x) * q, y: pts[k].y + (pts[k + 1].y - pts[k].y) * q }; }
-      dd -= seg[k];
-    }
-    return pts[pts.length - 1];
-  };
-  let ang = vc.fang || 0;
-  r.anim(Math.max(0.5, Math.min(1.2, tot / (L.cs * 16))), p => {
-    const dd = p * p * tot, pt = at(dd), b = at(dd + L.cs * 0.5);
-    vc.fx = pt.x; vc.fy = pt.y;
-    if (Math.hypot(b.x - pt.x, b.y - pt.y) > 0.5) ang = Math.atan2(b.y - pt.y, b.x - pt.x) + Math.PI / 2;
-    vc.fang = ang;
-  }, () => { vc.mode = 'gone'; });
-  return 0.05;
+/** A little hop from one lane space to another (side bay ↔ parade slot). */
+function paradeHopAnim(r, vc, from, to) {
+  const L = r.L, a = r.spotPose(vc, from);
+  vc.mode = 'fly'; vc.fk = L.spotCs / L.cs; vc.fang = 0; vc.fx = a.x; vc.fy = a.y;
+  r.anim(0.5, p => {
+    const b = r.spotPose(vc, to), q = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    vc.fx = a.x + (b.x - a.x) * q; vc.fy = a.y + (b.y - a.y) * q - Math.sin(Math.PI * q) * L.spotCs * 0.6;
+  }, () => { vc.mode = 'spot'; vc.spot = to; });
+  sfx('pop');
+}
+
+/** Back from the secret slot to its place in the lot. */
+function paradeFlyBack(r, vc, slot) {
+  const L = r.L, s = r.spotPose(vc, slot), tg = r.lotPose(vc);
+  vc.mode = 'fly'; vc.fx = s.x; vc.fy = s.y; vc.fang = 0; vc.fk = L.spotCs / L.cs; vc.lifted = 0;
+  const k0 = vc.fk;
+  r.anim(0.55, p => {
+    const q = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    vc.fx = s.x + (tg.x - s.x) * q; vc.fy = s.y + (tg.y - s.y) * q - Math.sin(Math.PI * q) * L.cs * 0.8;
+    vc.fang = tg.ang * q; vc.fk = k0 + (1 - k0) * q; vc.lifted = Math.sin(Math.PI * q);
+  }, () => { vc.mode = 'lot'; vc.lifted = 0; vc.fk = 1; });
 }
 
 // ---------- screens ----------
