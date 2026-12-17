@@ -2199,7 +2199,8 @@ const STR = {
 
     // strings:mix
     paradeTitle: 'Pattern parade', paradePlay: 'Pattern parade · {n}', paradeLevel: 'Parade {n}', mixType_parade: 'Parade', progParade: 'Pattern parade',
-    tip_parade: 'Keep the parade going! The next car is a secret: follow the colour pattern to pick it.',
+    tip_parade: 'Keep the parade going! The next car is a secret: follow the colour pattern to pick it. Stuck? After two wrong tries the people at the front show their colour.',
+    paradeLeft: 'Cars',
     paradeStuck: 'No car can move. Try again!',
     secPark: 'Parking', secKids: 'Learning', tileMain: 'Classic', tileAfter: 'After level {n}', tileCustom: 'Your settings',
     mixLevels: 'Mixed levels', mixPlay: 'Mixed levels · {n}', mixLevel: 'Mixed {n}',
@@ -2287,7 +2288,8 @@ const STR = {
 
     // strings:mix
     paradeTitle: 'Raštų paradas', paradePlay: 'Raštų paradas · {n}', paradeLevel: 'Paradas {n}', mixType_parade: 'Paradas', progParade: 'Raštų paradas',
-    tip_parade: 'Tęsk paradą! Kitas automobilis – paslaptis: sek spalvų raštą ir išsirink jį.',
+    tip_parade: 'Tęsk paradą! Kitas automobilis – paslaptis: sek spalvų raštą ir išsirink jį. Nepavyksta? Po dviejų klaidų priekyje stovintys žmonės parodys savo spalvą.',
+    paradeLeft: 'Mašinos',
     paradeStuck: 'Joks automobilis negali pajudėti. Bandyk dar kartą!',
     secPark: 'Parkavimas', secKids: 'Mokomės', tileMain: 'Klasikinis', tileAfter: 'Po {n} lygio', tileCustom: 'Savi nustatymai',
     mixLevels: 'Mišrūs lygiai', mixPlay: 'Mišrūs lygiai · {n}', mixLevel: 'Mišrus {n}',
@@ -5859,13 +5861,23 @@ class ParadeGame {
     this.slotCar = [];   // slot → car index (cars that joined in play)
     this.hold = Array(lv.bays).fill(null);
     this.mistakes = 0; this.crashes = 0;
+    this.hints = 0; this.hint = -1;           // slot whose people showed their colour after two wrong tries
+    this.missPos = -1; this.slotMiss = 0;
     this.done = false;
-    this.view = { leaveT: null }; // set when the finished parade drives off
+    this.view = { leaveT: null, joined: 0, shiftT: -1e9, hintT: -1e9 }; // leaveT: the finished parade drives off; joined: groups that left the queue
     this.hooks = paradeHooks(this);
   }
   need() { return this.lv.seq[this.pos]; }
-  score() { return Math.max(100, 1000 - 150 * this.mistakes - 20 * this.crashes); }
-  stars() { return this.mistakes === 0 ? 3 : this.mistakes <= 2 ? 2 : 1; }
+  score() { return Math.max(100, 1000 - 150 * this.mistakes - 150 * this.hints - 20 * this.crashes); }
+  stars() { return Math.max(1, (this.mistakes === 0 ? 3 : this.mistakes <= 2 ? 2 : 1) - this.hints); }
+  /** A wrong try. The second one for the same slot makes the front of the queue show its colour (costs a star). */
+  miss() {
+    this.mistakes++;
+    if (this.missPos !== this.pos) { this.missPos = this.pos; this.slotMiss = 0; }
+    if (++this.slotMiss < 2 || this.hint === this.pos) return [];
+    this.hint = this.pos; this.hints++;
+    return [{ t: 'phint', slot: this.pos }];
+  }
   freeHold() { return this.hold.indexOf(null); }
 
   /** Does car q stand in the way out of car o (q is on o's straight line to the edge)? */
@@ -5909,16 +5921,16 @@ class ParadeGame {
       return [{ t: 'exit', car: i, spot: slot, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } }, { t: 'pjoin', car: i }, ...this.advance()];
     }
     if (spare) {
-      if (!this.blocksAny(c)) this.mistakes++;
+      const h = this.blocksAny(c) ? [] : this.miss();
       c.where = 'gone';
-      return [{ t: 'poff', car: i }, ...this.stuckCheck()];
+      return [{ t: 'poff', car: i }, ...h, ...this.stuckCheck()];
     }
     // a parade colour, but not the next one: wait in a side bay (excused if it was in the way)
     const k = this.freeHold();
-    if (k < 0) { this.mistakes++; return [{ t: 'refuse', car: i }, ...this.stuckCheck()]; }
-    if (!this.blocksNeeded(c)) this.mistakes++;
+    if (k < 0) return [{ t: 'refuse', car: i }, ...this.miss(), ...this.stuckCheck()];
+    const h = this.blocksNeeded(c) ? [] : this.miss();
     this.hold[k] = i; c.where = 'spot';
-    return [{ t: 'exit', car: i, spot: 100 + k, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } }, ...this.stuckCheck()];
+    return [{ t: 'exit', car: i, spot: 100 + k, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } }, ...h, ...this.stuckCheck()];
   }
 
   /** After a car joins: side-bay cars whose colour is now next join too; a full parade wins. */
@@ -5967,7 +5979,7 @@ function paradeHooks(game) {
     noQueue: true,
     layoutTop(r, L, W, Hh) {
       L.pRowH = Math.round(Math.max(64, Math.min(96, Hh * (rows > 1 ? 0.1 : 0.13))));
-      L.spotsY = L.queueY + 6;
+      L.spotsY = L.queueY + L.queueH + 4; // the queue of people stands above the parade lane
       L.spotsH = rows * L.pRowH + 6;
       L.colW = Math.min(76, (W - 14) / (cols + bayCols + 0.45));
       L.slotW = L.colW;
@@ -6011,17 +6023,20 @@ function paradeHooks(game) {
         ctx.setLineDash([4, 4]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(150,95,10,0.7)';
         rrect(ctx, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 7); ctx.stroke(); ctx.setLineDash([]);
       }
+      paradeDrawQueue(r, ctx, now, game);
     },
     event(r, e, vc) {
       const L = r.L;
       switch (e.t) {
-        case 'pjoin': { // a little group of its colour hops in, one by one
-          const b = r.bayRect(vc.spot);
+        case 'pjoin': { // the front group leaves the queue and hops in, one by one, showing their colour as they sit down
           for (let s = 0; s < vc.seats; s++) {
-            r.flyers.push({ car: e.car, seat: s, color: vc.color, t0: r.now + s * 120, dur: 260 / r.speedK(), fx: b.x + b.w * (0.15 + 0.7 * s / Math.max(1, vc.seats - 1)), fy: b.y + b.h - L.persH * 0.12 });
+            const q = r.queuePos(s);
+            r.flyers.push({ car: e.car, seat: s, color: vc.color, t0: r.now + s * 110, dur: 380 / r.speedK(), fx: q.x, fy: q.y - L.persH * 0.78 });
           }
+          game.view.joined++; game.view.shiftT = r.now;
           return 0.25;
         }
+        case 'phint': game.view.hintT = r.now; sfx('pop'); vibrate(15); return 0;
         case 'phop': { // a car waiting in a side bay joins the parade
           const from = r.spotPose(vc, e.from);
           vc.mode = 'fly'; vc.fk = 1; vc.fang = 0; vc.fx = from.x; vc.fy = from.y;
@@ -6054,6 +6069,36 @@ function paradeHooks(game) {
     },
   };
   return H;
+}
+
+/** People still to come stand in groups, one group per car; grey until they board, except a hinted group. */
+const PARADE_GROUP_GAP = 0.9; // extra space between groups, in people
+function paradeDrawQueue(r, ctx, now, game) {
+  const L = r.L, lv = game.lv, seats = SEATS_BY_LEN[2];
+  const first = lv.shown + game.view.joined, groups = lv.seq.length - first;
+  const sh = Math.max(0, 1 - (now - game.view.shiftT) / 350) * (seats + PARADE_GROUP_GAP); // the line shuffles forward
+  const hk = (now - game.view.hintT) / 1000;
+  for (let g = Math.min(groups, 30) - 1; g >= 0; g--) {
+    const slot = first + g, hinted = slot === game.hint; // stays coloured until the group boards
+    for (let j = seats - 1; j >= 0; j--) {
+      const s = g * (seats + PARADE_GROUP_GAP) + j + sh;
+      const p = r.queuePos(s);
+      if (p.y < -L.persH) continue;
+      const sp = personSprite(L.persH * r.dpr, hinted ? lv.seq[slot] : 'm');
+      const hop = hinted ? -Math.abs(Math.sin(now / 180 + j * 0.7)) * L.persH * (hk < 2 ? 0.22 : 0.1) : g === 0 ? Math.sin(now / 200) * 1.2 : 0;
+      ctx.drawImage(sp.img, p.x - sp.ox / r.dpr, p.y - sp.oy / r.dpr + hop, sp.img.width / r.dpr, sp.img.height / r.dpr);
+    }
+  }
+  // how many cars are still to come
+  const sx = 10, sy = L.queueY + 2, sw = L.signW, shh = Math.min(L.queueH - 6, 56);
+  ctx.fillStyle = '#7c838f'; ctx.fillRect(sx + 6, sy + shh - 4, 4, L.qBase - (sy + shh) + 4);
+  ctx.fillStyle = '#1f3e7a'; rrect(ctx, sx, sy, sw, shh, 9); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; rrect(ctx, sx + 3, sy + 3, sw - 6, shh - 6, 7); ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `900 ${Math.round(shh * 0.42)}px ${PARADE_FONT}`;
+  ctx.fillText(String(groups), sx + sw / 2, sy + shh * 0.42);
+  ctx.fillStyle = '#ffd23f'; ctx.font = `800 ${Math.round(shh * 0.2)}px ${PARADE_FONT}`;
+  ctx.fillText(t('paradeLeft'), sx + sw / 2, sy + shh * 0.76);
 }
 
 /** A spare leaves for good: along the road and off the side of the screen. */
