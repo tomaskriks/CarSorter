@@ -5630,7 +5630,7 @@ function rankPull(st, ev) {
 function rankDepart(st, ev) {
   const sp = st.spots[0], c = st.cars[sp.car];
   c.where = 'gone'; st.spots[0] = null;
-  ev.push({ t: 'leave', car: c.i, spot: 0, n: sp.filled, color: c.color });
+  ev.push({ t: 'rleave', car: c.i, spot: 0, n: sp.filled, color: c.color });
   rankPull(st, ev);
 }
 /**
@@ -5728,11 +5728,13 @@ class RhythmRun {
     this.clock = 0; this.lastBoard = -1e9; this.started = false;
     this.wait = 0; this.front = 0; this.wrong = 0; // seconds waited in total and by the front person; wrong cars sent back
     this.left = (lv.shown || []).map(x => ({ ...x, ex: true })); // cars that already drove off, newest last
-    this.leftT = -1e9;
+    this.leftT = -1e9;   // when the conveyor last moved one car along
+    this.leaving = [];   // cars waiting for their last passenger to sit down before they roll onto the conveyor
     this.hooks = {
       frame: (r, now, dt) => this.frame(r, dt),
       drawOver: (r, ctx, now) => this.drawOver(r, ctx, now),
       queueShift: i => this.queueShift(i),
+      bayRect: (r, i) => this.bayRect(r, i),
       event: (r, e, vc) => this.event(r, e, vc),
       driveDur: RHYTHM_DRIVE / 1000,
       exitGap: 0.4, // cars brought out together drive round one behind the other, not one after the other
@@ -5760,18 +5762,27 @@ class RhythmRun {
     if (!this.started) return RHYTHM_HEAD;
     return RHYTHM_HEAD * (1 - rhythmEase(Math.min(1, (this.clock - this.lastBoard) / this.T)));
   }
-  queueShift(i) { return i === 0 ? this.walkLeft() : RHYTHM_HEAD; }
+  /** The line's front stands above the boarding bay, so people step straight down into the car. */
+  queueShift(i) {
+    const r = this.app.renderer, L = r && r.L;
+    const base = L && L.qStep ? Math.max(0, (r.bayRect(0).x + r.bayRect(0).w / 2 - L.qX0) / L.qStep) : 0;
+    return base + (i === 0 ? this.walkLeft() : RHYTHM_HEAD);
+  }
+  /** The rank sits on the right (boarding bay first, then the cars lined up behind it); the conveyor takes the left. */
+  bayRect(r, i) {
+    const L = r.L, n = this.lv.s, j = i < n ? 7 - n + i : i - n;
+    return { x: L.spotsX0 + j * L.slotW + 3, y: L.spotsY + 4, w: L.slotW - 6, h: L.spotsH - 8 };
+  }
 
   frame(r, dt) {
     if (!this.running()) return;
     const st = this.app.st;
     this.clock += dt * 1000;
-    const ready = s => { const vc = r.vis.cars[st.spots[s].car]; return vc && vc.mode === 'spot' && vc.spot === s && !vc.rkBusy; };
+    const ready = s => { const vc = r.vis.cars[st.spots[s].car]; return vc && vc.mode === 'spot' && vc.spot === s && !vc.rkBusy && !vc.rattle; };
     const res = this.clock - this.lastBoard >= this.G ? rankStep(st, ready) : null;
     if (res) {
       if (res.kind === 'board') { this.lastBoard = this.clock; this.started = true; this.front = 0; }
       if (res.kind === 'wrong') { this.wrong++; this.front = 0; }
-      for (const e of res.ev) if (e.t === 'leave') { this.left.push({ color: e.color, n: e.n }); this.leftT = r.now; }
       r.play(res.ev);
       this.app.refreshHud();
     }
@@ -5788,6 +5799,10 @@ class RhythmRun {
       case 'rpull': { // move up the rank: one mover per car, always heading for its latest space
         vc.rkTo = e.to; vc.rkBusy = true;
         if (!vc.rkRun) rhythmMover(r, vc, this);
+        return 0;
+      }
+      case 'rleave': { // full of its colour: it drives onto the conveyor, which moves one car along
+        this.leaving.push({ car: e.car, color: e.color, n: e.n, vc });
         return 0;
       }
       case 'rno': { // the wrong colour: it shakes its head at the front and goes back to its place
@@ -5814,7 +5829,7 @@ class RhythmRun {
     if (!r.vis) return;
     this.drawRank(r, ctx, now);
     if (!this.running() || this.front < 0.3 || !r.vis.queue.length) return;
-    const p = r.queuePos(0), L = r.L;
+    const p = r.queuePos(r.qShift(0)), L = r.L;
     const t = 0.32 + 0.2 * (0.5 + 0.5 * Math.sin(now / 260)); // steady, gently bobbing face
     (this.front >= 3 ? r.faces.angry : r.faces.think)(ctx, p.x, p.y - L.persH * 0.95, L.persH, t, (r.topInset || 0) + 2);
   }
@@ -5828,47 +5843,77 @@ function rhythmMover(r, vc, run) {
     if (run.app.rhythm !== run || r.vis.cars[vc.i] !== vc || vc.mode === 'lot' || vc.mode === 'gone') { clearInterval(tick); vc.rkRun = false; vc.rkBusy = false; return; }
     if (moving || vc.mode !== 'spot') return;
     if (vc.spot === vc.rkTo) { clearInterval(tick); vc.rkRun = false; vc.rkBusy = false; return; }
-    const L = r.L, from = vc.spot, to = vc.spot - 1, a = r.spotPose(vc, from);
+    // it stays a parked car (seats showing, no driving arrow) and just slides over to the next space
+    const from = vc.spot, to = vc.spot - 1, dx = r.bayRect(from).x - r.bayRect(to).x;
     moving = true;
-    vc.mode = 'fly'; vc.fk = L.spotCs / L.cs; vc.fang = 0; vc.fx = a.x; vc.fy = a.y;
-    r.anim(RHYTHM_PULL / 1000, p => {
-      const b = r.spotPose(vc, to), q = rhythmEase(p);
-      vc.fx = a.x + (b.x - a.x) * q; vc.fy = a.y + (b.y - a.y) * q;
-    }, () => { vc.mode = 'spot'; vc.spot = to; moving = false; });
+    const off = { x: dx, y: 0 }; vc.rattle = off; vc.spot = to;
+    r.anim(RHYTHM_PULL / 1000, p => { off.x = dx * (1 - rhythmEase(p)); }, () => { if (vc.rattle === off) vc.rattle = null; moving = false; });
   }, 30);
 }
 
-/** Arrows showing cars move up the rank, and the strip of cars that already drove off (newest nearest the rank). */
+/**
+ * The rank's arrows, and the conveyor of cars that already left. Everything flows the same way, right to left:
+ * the people's line, the cars moving up the rank, and the conveyor (newest car next to the boarding bay).
+ */
 RhythmRun.prototype.drawRank = function (r, ctx, now) {
   const L = r.L, n = this.lv.s;
-  // little arrows between the spaces: the car behind moves up
-  for (let k = 1; k < n; k++) {
+  // a car whose last passenger has sat down rolls onto the conveyor
+  for (let k = 0; k < this.leaving.length; k++) {
+    const lv = this.leaving[k];
+    if (r.flyers.some(f => f.car === lv.car)) continue;
+    lv.vc.mode = 'gone';
+    this.left.push({ color: lv.color, n: lv.n }); this.leftT = now;
+    this.leaving.splice(k--, 1);
+  }
+  for (let k = 1; k < n; k++) { // little arrows between the rank's spaces: the car behind moves up
     const a = r.bayRect(k - 1), b = r.bayRect(k), x = (a.x + a.w + b.x) / 2, y = a.y + a.h - 12;
     ctx.fillStyle = 'rgba(43,58,85,0.55)';
     ctx.beginPath(); ctx.moveTo(x - 6, y); ctx.lineTo(x + 3, y - 6); ctx.lineTo(x + 3, y + 6); ctx.closePath(); ctx.fill();
   }
-  // the boarding bay gets a coloured edge
   const b0 = r.bayRect(0);
   ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,150,30,0.9)'; rrect(ctx, b0.x + 1, b0.y + 1, b0.w - 2, b0.h - 2, 10); ctx.stroke();
-  // the strip covers the unused bays
-  const from = r.bayRect(n), to = r.bayRect(6);
-  const x0 = from.x + 2, x1 = to.x + to.w, y = from.y + 2, h = from.h - 4, w = x1 - x0;
+  // the conveyor: from the left edge up to the boarding bay
+  const x0 = 4, x1 = b0.x - 4, cs = L.spotCs, carL = 1.6 * cs;
+  const bh = Math.min(b0.h, carL + 22), y = b0.y + b0.h - bh, w = x1 - x0, step = L.slotW * 0.92;
+  const q = Math.min(1, (now - this.leftT) / 700), e = rhythmEase(q);
+  const roll = (this.left.length + e) * step; // the belt's stripes move with the cars
   ctx.save();
-  ctx.fillStyle = 'rgba(226,232,240,0.96)'; rrect(ctx, x0, y + h * 0.12, w, h * 0.76, 12); ctx.fill(); // grey, lower: not a bay
-  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(43,58,85,0.18)'; ctx.stroke();
-  ctx.beginPath(); rrect(ctx, x0, y + h * 0.12, w, h * 0.76, 12); ctx.clip();
-  const cs = Math.min(h * 0.62 / 1.6, L.spotCs * 0.55), step = cs * 0.95;
-  const slide = Math.max(0, 1 - (now - this.leftT) / 450) * step; // the newest slides in from the rank side
-  const fake = x => ({ len: 2, seats: 4, color: x.color, filled: [0, 1, 2, 3].map(s => (s < x.n ? x.color : null)), flip: 1 });
-  for (let k = this.left.length - 1, j = 0; k >= 0; k--, j++) {
-    const cx = x0 + step * 0.62 + j * step - slide;
-    if (cx - step > x1) break;
-    const x = this.left[k];
-    ctx.globalAlpha = Math.max(0.3, 0.95 - j * 0.09);
-    r.drawCar(fake(x), cx, y + h / 2, 0, cs, 1, 'spot');
+  ctx.beginPath(); ctx.rect(x0, y, w, bh); ctx.clip();
+  ctx.fillStyle = '#4a4f57'; ctx.fillRect(x0, y, w, bh);
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  const off = -(roll % (step / 2));
+  for (let x = x1 + off; x > x0 - step; x -= step / 2) ctx.fillRect(x - step / 4, y, step / 4, bh);
+  ctx.strokeStyle = 'rgba(255,214,64,0.4)'; ctx.lineWidth = Math.max(2, cs * 0.06); ctx.lineCap = 'round';
+  for (let x = x1 + off; x > x0 - step; x -= step / 2) { // chevrons pointing left, the way the cars go
+    const cy = y + bh / 2, s = cs * 0.12;
+    ctx.beginPath(); ctx.moveTo(x + s, cy - cs * 0.14); ctx.lineTo(x - s, cy); ctx.lineTo(x + s, cy + cs * 0.14); ctx.stroke();
   }
-  ctx.globalAlpha = 1;
+  // the cars: newest next to the boarding bay; while the belt moves, the newest rolls on from the bay
+  const fake = c => ({ len: 2, seats: 4, color: c.color, filled: [0, 1, 2, 3].map(s => (s < c.n ? c.color : null)), flip: 1 });
+  const home = j => x1 - step * (j + 0.5);
+  for (let k = this.left.length - 1, j = 0; k >= 0; k--, j++) {
+    const from = j === 0 ? b0.x + b0.w / 2 : home(j - 1), to = home(j), cx = from + (to - from) * e;
+    if (cx < x0 - step) break;
+    r.drawCar(fake(this.left[k]), cx, y + bh / 2 + 2, 0, cs, 1, 'spot');
+  }
   ctx.restore();
+  // the newest car is still partly over the boarding bay while it rolls off: draw it unclipped there
+  if (this.left.length && q < 1) {
+    const cx = b0.x + b0.w / 2 + (home(0) - b0.x - b0.w / 2) * e;
+    if (cx > x1 - step * 0.3) {
+      ctx.save(); ctx.beginPath(); ctx.rect(x1, y - 4, b0.w + 10, bh + 8); ctx.clip();
+      r.drawCar(fake(this.left[this.left.length - 1]), cx, y + bh / 2 + 2, 0, cs, 1, 'spot');
+      ctx.restore();
+    }
+  }
+  // yellow and black edges, like the conveyor in the main game
+  for (const ey of [y - 3, y + bh - 3]) {
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, ey, w, 6); ctx.clip();
+    ctx.fillStyle = '#f2c230'; ctx.fillRect(x0, ey, w, 6);
+    ctx.fillStyle = '#26282c';
+    for (let x = x0; x < x1 + 10; x += 12) { ctx.beginPath(); ctx.moveTo(x, ey + 6); ctx.lineTo(x + 5, ey); ctx.lineTo(x + 10, ey); ctx.lineTo(x + 5, ey + 6); ctx.fill(); }
+    ctx.restore();
+  }
 };
 
 function startRhythm(app, n) {
