@@ -58,6 +58,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 .profAvatars{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
 .profAv{aspect-ratio:1;border:2px solid #e2e7ee;border-radius:12px;background:#f6f8fb;font-size:26px;line-height:1}
 .profAv.on{border-color:#2f78ea;background:#e8f0fe;box-shadow:0 0 0 2px #2f78ea inset}
+.profPhoto{width:1.15em;height:1.15em;border-radius:50%;object-fit:cover;vertical-align:middle;display:inline-block}
+.profPhotoRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0}
+.profPhotoBig{width:64px;height:64px;border-radius:50%;object-fit:cover;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 .parRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
 .parRow .cLbl{font:800 15px system-ui,sans-serif;color:#22304a}
 .parStep button{width:32px}.parStep b{min-width:44px}
@@ -182,7 +185,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .ltSegs .seg{border:2px solid rgba(34,48,74,.25);background:rgba(255,255,255,.7);border-radius:14px;padding:6px 10px;font-weight:800;font-size:13px;color:#22304a}
 .ltSegs .seg.on{background:#2fa6d9;border-color:#2fa6d9;color:#fff}
 .ltWords{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;font-weight:900;font-size:20px;margin-bottom:6px}
-.ltPic{width:1.25em;height:1.25em;vertical-align:-0.25em}
+.ltPic{width:1.25em;height:1.25em;vertical-align:-0.25em}.ltPhoto{border-radius:50%;object-fit:cover;border:2px solid #f2c230}
 </style>
 </head>
 <body>
@@ -2213,6 +2216,8 @@ const STR = {
     // strings:profiles
     profPlayers: 'Players', profDefault: 'Player {n}', profAdd: 'Add player', profEdit: 'Edit player', profDelete: 'Delete',
     profDeleteQ: 'Delete {name} and all of their progress?', profNameLbl: 'Name', profPicture: 'Picture', profSave: 'Save',
+    profPhoto: 'Photo', profPhotoAdd: 'Add photo', profPhotoChange: 'Change photo', profPhotoDel: 'Remove', profPhotoBad: 'That file isn\'t a picture',
+    profPhotoNote: 'With a name and photo, the player\'s own name comes up in Reading. The photo stays on this device.',
     profMax: 'Up to {n} players.', profSwitched: 'Playing as {name}',
     parentTitle: 'Parent settings', parentHint: 'Set where {name} is in each mode. Skipped levels unlock without stars.',
     progLetters: 'Letter cars', progCount: 'Seat counting', progPattern: 'Pattern parade', progMix: 'Mixed levels',
@@ -2304,6 +2309,8 @@ const STR = {
     // strings:profiles
     profPlayers: 'Žaidėjai', profDefault: 'Žaidėjas {n}', profAdd: 'Pridėti žaidėją', profEdit: 'Keisti žaidėją', profDelete: 'Ištrinti',
     profDeleteQ: 'Ištrinti {name} ir visą jo pažangą?', profNameLbl: 'Vardas', profPicture: 'Paveikslėlis', profSave: 'Išsaugoti',
+    profPhoto: 'Nuotrauka', profPhotoAdd: 'Pridėti nuotrauką', profPhotoChange: 'Pakeisti nuotrauką', profPhotoDel: 'Pašalinti', profPhotoBad: 'Tai ne paveikslėlis',
+    profPhotoNote: 'Su vardu ir nuotrauka žaidėjo vardas atsiras Skaitymo žaidime. Nuotrauka lieka šiame įrenginyje.',
     profMax: 'Daugiausia {n} žaidėjai.', profSwitched: 'Žaidžia {name}',
     parentTitle: 'Tėvų nustatymai', parentHint: 'Nustatykite, kur {name} yra kiekviename režime. Praleisti lygiai atrakinami be žvaigždučių.',
     progLetters: 'Raidžių mašinos', progCount: 'Vietų skaičiavimas', progPattern: 'Raštų paradas', progMix: 'Mišrūs lygiai',
@@ -2396,19 +2403,21 @@ function switchProfile(id) {
   persist();
   return true;
 }
-function addProfile(name, emoji) {
+function addProfile(name, emoji, photo) {
   if (profs.list.length >= PROF_MAX) return null;
   const id = newProfId();
-  profs.list.push({ id, name: name || null, emoji: emoji || '🚗' });
+  profs.list.push({ id, name: name || null, emoji: emoji || '🚗', photo: photo || null });
   profs.data[id] = withoutSettings(normalizeSave(null));
   persist();
   return id;
 }
-function editProfile(id, name, emoji) {
+/** photo: a small JPEG data URL, null to remove it, undefined to leave it as it is. It never leaves the device. */
+function editProfile(id, name, emoji, photo) {
   const q = profs.list.find(o => o.id === id);
   if (!q) return;
   if (name !== undefined) q.name = name || null;
   if (emoji) q.emoji = emoji;
+  if (photo !== undefined) q.photo = photo || null;
   persist();
 }
 function deleteProfile(id) {
@@ -4703,7 +4712,7 @@ const LETTERS_ABC = 'AĄBCČDEĘĖFGHIĮYJKLMNOPRSŠTUŲŪVZŽ';
  * New words arrive in the word list's easy-to-hard order between the returns.
  */
 const LETTERS_GAP = { 1: 2, 2: 3, 3: 4, 4: 6 }; // levels until a word returns one step harder
-const LETTERS_SIZES = { 1: [6, 8], 2: [6, 8], 3: [7, 10], 4: [7, 10], 5: [8, 11] };
+const LETTERS_SIZES = { 1: [6, 8], 2: [6, 8], 3: [7, 10], 4: [7, 10], 5: [8, 11], 6: [9, 12] };
 
 function lettersRng(seed) {
   let a = seed >>> 0;
@@ -4790,11 +4799,25 @@ function lettersPlace(r, w, h, items) {
 }
 
 /** Level n of Letter cars: deterministic, and always finishable by taking spares first, then letters in order. */
-function generateLettersLevel(n) {
+/** The player's own name joins as a second word at level 3 and every 5th level after. */
+function lettersHasOwn(n) { return n >= 3 && n % 5 === 3; }
+
+/**
+ * Level n. own = the player's own word { word, pic } (their name; pic is their photo as a data URL, or their emoji),
+ * or null. If the level won't build with the name in it, it's built without.
+ */
+function generateLettersLevel(n, own = null) {
+  if (own && lettersHasOwn(n)) {
+    try { return lettersBuild(n, [lettersWords(n)[0], [own.word, own.pic, 0]]); } catch (e) { /* too big a car park: the usual level */ }
+  }
+  return lettersBuild(n, lettersWords(n));
+}
+
+function lettersBuild(n, words) {
   const step = lettersStep(n);
-  const words = lettersWords(n);
   const total = words.reduce((t, x) => t + x[0].length, 0);
-  const [w, h] = total + (step >= 2 ? 3 : 0) > (step <= 2 ? 9 : 13) ? LETTERS_SIZES[Math.min(5, step + 2)] : LETTERS_SIZES[step];
+  const [w, h] = total + (step >= 2 ? 3 : 0) > 17 ? LETTERS_SIZES[6] // a long name as well as a word
+    : total + (step >= 2 ? 3 : 0) > (step <= 2 ? 9 : 13) ? LETTERS_SIZES[Math.min(5, step + 2)] : LETTERS_SIZES[step];
   const used = new Set(words.flatMap(x => [...x[0]]));
   for (let attempt = 0; attempt < 60; attempt++) {
     const r = lettersRng(90001 + n * 7919 + attempt * 104729);
@@ -4946,7 +4969,18 @@ const LETTERS_FONT = 'system-ui, sans-serif';
 const LETTERS_EMOJI_FONT = '"Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
 
 /** The word's picture: an emoji, or a small drawing where no emoji fits. */
+const lettersPhotos = new Map(); // data URL -> Image
 function drawLettersPicture(ctx, pic, x, y, size) {
+  if (pic.startsWith('data:')) { // the player's own photo: round, with a gold ring
+    let img = lettersPhotos.get(pic);
+    if (!img) { img = new Image(); img.src = pic; lettersPhotos.set(pic, img); }
+    const R = size * 0.46;
+    ctx.save();
+    if (img.complete && img.naturalWidth) { ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(img, x - R, y - R, R * 2, R * 2); }
+    ctx.restore();
+    ctx.save(); ctx.strokeStyle = '#f2c230'; ctx.lineWidth = Math.max(2, size * 0.05); ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    return;
+  }
   ctx.save();
   if (pic === 'draw:zole') {
     const s = size;
@@ -5241,7 +5275,8 @@ function showLettersLevels(app) {
 
 function startLetters(app, n) {
   const kl = lettersSave();
-  const lv = generateLettersLevel(n);
+  const own = playerWord();
+  const lv = generateLettersLevel(n, own && { word: own.word, pic: own.photo || own.pic });
   const game = new LettersGame(lv, 'A', null); // a letter that doesn't fit yet drives up, tries, and goes back
   app.letters = game;
   app.nextKids = game.hooks;
@@ -5277,7 +5312,7 @@ function finishLetters(app) {
   const hasNext = n < LETTERS_COUNT;
   app.modal({
     title: t('levelComplete'), cls: 'win', closable: false,
-    body: `<div class="ltWords">${g.lv.pics.map((p, k) => `<span>${p.startsWith('draw:') ? `<img class="ltPic" src="${lettersPicUrl(p)}" alt="">` : lettersEsc(p)} ${lettersEsc(g.lv.words[k])}</span>`).join('')}</div>
+    body: `<div class="ltWords">${g.lv.pics.map((p, k) => `<span>${p.startsWith('data:') ? `<img class="ltPic ltPhoto" src="${p}" alt="">` : p.startsWith('draw:') ? `<img class="ltPic" src="${lettersPicUrl(p)}" alt="">` : lettersEsc(p)} ${lettersEsc(g.lv.words[k])}</span>`).join('')}</div>
       <div class="bigStars">${[0, 1, 2].map(k => `<i class="${k < stars ? 'on' : ''}" style="animation-delay:${0.15 + k * 0.18}s">${LETTERS_STAR}</i>`).join('')}</div>
       <div class="bigScore">${score}</div>
       ${newBest && prev ? `<div class="newBest">${lettersEsc(t('newBest'))}</div>` : ''}
@@ -5307,6 +5342,34 @@ const PROF_AVATARS = ['🚗', '🚌', '🚕', '🚓', '🚒', '🚜', '🦊', '�
 const KIDS_MODES = ['letters', 'count', 'mix']; // plus every mode in KIDS_REG
 
 function profName(q) { return q.name || t('profDefault', { n: q.index + 1 }); }
+/** The player's face: their photo if they have one, otherwise their emoji. */
+function profFace(q) { return q.photo ? `<img class="profPhoto" src="${q.photo}" alt="">` : q.emoji; }
+/**
+ * The current player's own word for Reading: their name in capitals (letters only) with their photo, or their
+ * emoji if there's no photo. null without a real name, or when it wouldn't fit in the biggest car.
+ */
+function playerWord() {
+  const q = currentProfile();
+  if (!q || !q.name) return null;
+  const word = q.name.toLocaleUpperCase('lt').replace(/[^\p{L}]/gu, '');
+  if (word.length < 2 || word.length > 10) return null;
+  return { word, pic: q.photo ? 'photo' : q.emoji, photo: q.photo || null };
+}
+/** A photo file made into a small square JPEG (centre crop), for storing with the profile. */
+function profPhotoFrom(file) {
+  return new Promise((ok, fail) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const S = 192, c = document.createElement('canvas'); c.width = c.height = S;
+      const s = Math.min(img.naturalWidth, img.naturalHeight);
+      c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, S, S);
+      URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('not a picture')); };
+    img.src = url;
+  });
+}
 
 /** The progress a parent can set, in a fixed order (this order is also the progress code's). */
 function progressFields() {
@@ -5395,14 +5458,14 @@ function currentCode() { return encodeProgress(progressFields().map(f => getProg
 // ---- screens (app = the App from ui.js: its modal, toast and showHome are used) ----
 function profileChipHtml() {
   const q = currentProfile();
-  return `<button class="profChip" id="hProfile" aria-label="${profEsc(t('profPlayers'))}"><span class="profEmoji">${q.emoji}</span><span class="profName">${profEsc(profName(q))}</span></button>`;
+  return `<button class="profChip" id="hProfile" aria-label="${profEsc(t('profPlayers'))}"><span class="profEmoji">${profFace(q)}</span><span class="profName">${profEsc(profName(q))}</span></button>`;
 }
 
 function openPlayers(app) {
   const list = profileList();
   const rows = list.map(q => `
     <div class="profRow${q.current ? ' cur' : ''}" data-id="${q.id}">
-      <button class="profPick" data-act="pick"><span class="profEmoji">${q.emoji}</span><span class="profName">${profEsc(profName(q))}</span>${q.current ? '<span class="profTick">✓</span>' : ''}</button>
+      <button class="profPick" data-act="pick"><span class="profEmoji">${profFace(q)}</span><span class="profName">${profEsc(profName(q))}</span>${q.current ? '<span class="profTick">✓</span>' : ''}</button>
       <button class="iconbtn light small" data-act="edit" aria-label="${profEsc(t('profEdit'))}">✏️</button>
       ${list.length > 1 ? `<button class="iconbtn light small" data-act="del" aria-label="${profEsc(t('profDelete'))}">🗑️</button>` : ''}
     </div>`).join('');
@@ -5428,26 +5491,48 @@ function openPlayers(app) {
   });
 }
 
-/** Add (q = null) or edit a player: a name and an emoji picture. */
+/** Add (q = null) or edit a player: a name, an emoji picture and, if wanted, a photo. */
 function editPlayer(app, q) {
   let pick = q ? q.emoji : PROF_AVATARS[(profileList().length) % PROF_AVATARS.length];
+  let photo = q ? q.photo || null : null;
+  const photoHtml = () => (photo ? `<img class="profPhotoBig" src="${photo}" alt=""><button class="btn sm" id="profPhotoDel">${profEsc(t('profPhotoDel'))}</button>` : '')
+    + `<button class="btn sm" id="profPhotoAdd">${profEsc(t(photo ? 'profPhotoChange' : 'profPhotoAdd'))}</button>`;
   app.modal({
     title: q ? t('profEdit') : t('profAdd'), cls: 'profCard',
     body: `<label class="profLbl">${profEsc(t('profNameLbl'))}<input class="profInput" id="profNameIn" maxlength="14" value="${q && q.name ? profEsc(q.name) : ''}" placeholder="${profEsc(q ? profName(q) : t('profDefault', { n: profileList().length + 1 }))}"></label>
       <div class="profLbl">${profEsc(t('profPicture'))}</div>
-      <div class="profAvatars">${PROF_AVATARS.map(e => `<button class="profAv${e === pick ? ' on' : ''}" data-e="${e}">${e}</button>`).join('')}</div>`,
+      <div class="profAvatars">${PROF_AVATARS.map(e => `<button class="profAv${e === pick ? ' on' : ''}" data-e="${e}">${e}</button>`).join('')}</div>
+      <div class="profLbl">${profEsc(t('profPhoto'))}</div>
+      <div class="profPhotoRow" id="profPhotoRow">${photoHtml()}</div>
+      <p class="profNote">${profEsc(t('profPhotoNote'))}</p>
+      <input type="file" accept="image/*" id="profPhotoIn" hidden>`,
     buttons: [{ label: t('back'), fn: () => openPlayers(app) }, {
       label: t('profSave'), cls: 'primary', fn: () => {
         const name = (document.getElementById('profNameIn').value || '').trim();
-        if (q) editProfile(q.id, name, pick);
-        else { const id = addProfile(name, pick); if (id) switchProfile(id); }
+        if (q) editProfile(q.id, name, pick, photo);
+        else { const id = addProfile(name, pick, photo); if (id) switchProfile(id); }
         app.showHome(true);
         openPlayers(app);
       },
     }],
-    onOpen: card => card.querySelectorAll('.profAv').forEach(b => {
-      b.onclick = () => { sfx('click'); pick = b.dataset.e; card.querySelectorAll('.profAv').forEach(o => o.classList.toggle('on', o === b)); };
-    }),
+    onOpen: card => {
+      card.querySelectorAll('.profAv').forEach(b => {
+        b.onclick = () => { sfx('click'); pick = b.dataset.e; card.querySelectorAll('.profAv').forEach(o => o.classList.toggle('on', o === b)); };
+      });
+      const input = card.querySelector('#profPhotoIn'), row = card.querySelector('#profPhotoRow');
+      const wire = () => {
+        row.querySelector('#profPhotoAdd').onclick = () => { sfx('click'); input.click(); };
+        const del = row.querySelector('#profPhotoDel');
+        if (del) del.onclick = () => { sfx('click'); photo = null; row.innerHTML = photoHtml(); wire(); };
+      };
+      input.onchange = async () => {
+        const f = input.files && input.files[0];
+        input.value = '';
+        if (!f) return;
+        try { photo = await profPhotoFrom(f); row.innerHTML = photoHtml(); wire(); } catch (e) { app.toast(t('profPhotoBad')); }
+      };
+      wire();
+    },
   });
 }
 
@@ -6483,15 +6568,23 @@ function readPlace(r, w, h, items) {
 
 const readCache = new Map();
 
-/** Level n: deterministic. Words come back across levels (picked from the word list each level). */
-function generateReadLevel(n) {
-  if (readCache.has(n)) return readCache.get(n);
+/** The player's own name comes up at level 2 and then every 4th level. */
+function readHasOwn(n) { return n >= 2 && n % 4 === 2; }
+
+/**
+ * Level n: deterministic. Words come back across levels (picked from the word list each level).
+ * own = the player's own word { word, pic } (their name and photo), or null.
+ */
+function generateReadLevel(n, own = null) {
+  const key = n + '|' + (own && readHasOwn(n) ? own.word + '|' + own.pic.slice(0, 8) : '');
+  if (readCache.has(key)) return readCache.get(key);
   const step = readStep(n), S = READ_STEPS[step - 1];
   const pool = LETTER_WORDS.filter(w => S.groups.includes(w[2])).map(([word, pic]) => ({ word, pic, len: readLen(word) }));
   for (let attempt = 0; attempt < 60; attempt++) {
     const r = readRng(77003 + n * 7919 + attempt * 104729);
     const words = readShuffle(r, pool.slice()).slice(0, S.words);
-    const rest = pool.filter(p => !words.includes(p));
+    if (own && readHasOwn(n)) words[Math.floor(r() * words.length)] = { word: own.word, pic: own.pic, len: readLen(own.word), own: true };
+    const rest = pool.filter(p => !words.includes(p) && !words.some(w => w.word === p.word));
     let cols, decoys;
     if (S.colours === 'own' || S.colours === 'size') {
       cols = readShuffle(r, READ_COLOURS.slice());
@@ -6531,7 +6624,7 @@ function generateReadLevel(n) {
       kind: 'read', n, step, w: S.w, h: S.h, s: 1, c: encodeCars(cars), q: '', paced: 1,
       words: words.map(w => w.word), wcols: words.map(w => w.color), pics: cars.map(c => c.pic), carWords: cars.map(c => c.word),
     };
-    readCache.set(n, lv);
+    readCache.set(key, lv);
     if (readCache.size > 40) readCache.delete(readCache.keys().next().value);
     return lv;
   }
@@ -6603,7 +6696,10 @@ function readHooks(game) {
       ctx.save();
       ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(25,30,45,0.35)'; ctx.lineWidth = Math.max(1, base * 0.03);
       ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      drawLettersPicture(ctx, pic, x, y, R * 1.65);
+      if (pic === 'photo') { // the player's own photo, round, with a gold ring
+        if (game.photo && game.photo.complete) { ctx.save(); ctx.beginPath(); ctx.arc(x, y, R * 0.9, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(game.photo, x - R * 0.9, y - R * 0.9, R * 1.8, R * 1.8); ctx.restore(); }
+        ctx.strokeStyle = '#f2c230'; ctx.lineWidth = Math.max(2, base * 0.06); ctx.beginPath(); ctx.arc(x, y, R * 0.92, 0, Math.PI * 2); ctx.stroke();
+      } else drawLettersPicture(ctx, pic, x, y, R * 1.65);
       ctx.restore();
     },
     drawUnder(r, ctx, now) {
@@ -6679,8 +6775,10 @@ function readHooks(game) {
 function readSave() { return kidsProgress('read'); }
 
 function startRead(app, n) {
-  const lv = generateReadLevel(n);
+  const own = playerWord();
+  const lv = generateReadLevel(n, own);
   const game = new ReadGame(lv, null);
+  if (own && own.photo) { game.photo = new Image(); game.photo.src = own.photo; }
   app.read = game;
   app.nextKids = readHooks(game);
   app.startGame(lv, 'read', n);
