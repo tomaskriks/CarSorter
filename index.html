@@ -4688,15 +4688,17 @@ function segDist(px, py, ax, ay, bx, by) {
 /** [word, picture, group]. Groups go from easiest to sound out (consonant–vowel pairs) to hardest (clusters, long). */
 const LETTER_WORDS = [
   ['MAMA', '👩', 1], ['KATĖ', '🐱', 1], ['LAPĖ', '🦊', 1], ['BITĖ', '🐝', 1], ['PELĖ', '🐭', 1], ['GĖLĖ', '🌸', 1], ['ROŽĖ', '🌹', 1],
-  ['ŽOLĖ', 'draw:zole', 1], ['LĖLĖ', 'draw:lele', 1], ['KOJA', '🦶', 1], ['LOVA', '🛏️', 1], ['KĖDĖ', '🪑', 1], ['SOFA', '🛋️', 1], ['SALA', '🏝️', 1],
+  ['ŽOLĖ', 'draw:zole', 1], ['LĖLĖ', 'draw:lele', 1], ['KOJA', '🦵', 1], ['LOVA', '🛏️', 1], ['KĖDĖ', '🪑', 1], ['SOFA', '🛋️', 1], ['SALA', '🏝️', 1],
   ['PICA', '🍕', 1], ['MUSĖ', '🪰', 1], ['PUPA', '🫘', 1], ['VAZA', 'draw:vaza', 1], ['ŠUO', '🐶', 1],
+  ['PĖDA', '🦶', 1, 'v34'],
   ['TĖTIS', '👨', 2], ['NAMAS', '🏠', 2], ['BATAS', '👟', 2], ['MEDIS', '🌳', 2], ['ŽUVIS', '🐟', 2], ['SŪRIS', '🧀', 2], ['MEDUS', '🍯', 2],
   ['LAPAS', '🍃', 2], ['RATAS', '🛞', 2], ['LOKYS', '🐻', 2], ['NOSIS', '👃', 2],
   ['MAŠINA', '🚗', 3], ['KAKAVA', '☕', 3], ['ŽIRAFA', '🦒', 3], ['RAKETA', '🚀', 3], ['GITARA', '🎸', 3], ['PAPŪGA', '🦜', 3], ['BANANAS', '🍌', 3],
-  ['LIMONAS', '🍋', 3], ['VABALAS', '🪲', 3], ['DOBILAS', '☘️', 3], ['MĖNULIS', '🌙', 3], ['PINIGAI', '💰', 3], ['POMIDORAS', '🍅', 3], ['TELEFONAS', '📞', 3],
+  ['CITRINA', '🍋', 3], ['VABALAS', '🪲', 3], ['DOBILAS', '☘️', 3], ['MĖNULIS', '🌙', 3], ['PINIGAI', '💰', 3], ['POMIDORAS', '🍅', 3], ['TELEFONAS', '📞', 3],
   ['OŽKA', '🐐', 4], ['AKIS', '👁️', 4], ['SAULĖ', '☀️', 4], ['KARVĖ', '🐮', 4], ['VARLĖ', '🐸', 4], ['ANTIS', '🦆', 4], ['VIŠTA', '🐔', 4],
-  ['MORKA', '🥕', 4], ['DUONA', '🍞', 4], ['KNYGA', '📖', 4], ['RANKA', '✋', 4], ['KIAULĖ', '🐷', 4], ['ARKLYS', '🐴', 4], ['TORTAS', '🎂', 4],
+  ['MORKA', '🥕', 4], ['DUONA', '🍞', 4], ['KNYGA', '📖', 4], ['RANKA', 'draw:ranka', 4], ['KIAULĖ', '🐷', 4], ['ARKLYS', '🐴', 4], ['TORTAS', '🎂', 4],
   ['LIETUS', '🌧️', 4], ['VILKAS', '🐺', 4], ['LAIVAS', '🚢', 4], ['ŠIRDIS', '❤️', 4], ['PIENAS', '🥛', 4], ['LIŪTAS', '🦁', 4], ['RAKTAS', '🔑', 4],
+  ['GALVA', 'draw:galva', 4, 'v35'], ['DELNAS', '✋', 4, 'v35'],
   ['DRAMBLYS', '🐘', 5], ['BALIONAS', '🎈', 5], ['MOLIŪGAS', '🎃', 5], ['KAMUOLYS', '⚽', 5], ['DVIRATIS', '🚲', 5], ['OBUOLYS', '🍎', 5],
   ['SNIEGAS', '❄️', 5], ['TRAUKINYS', '🚂', 5], ['LĖKTUVAS', '✈️', 5], ['ŽVAIGŽDĖ', '⭐', 5], ['KIAUŠINIS', '🥚', 5],
 ];
@@ -4706,13 +4708,16 @@ const LETTERS_ABC = 'AĄBCČDEĘĖFGHIĮYJKLMNOPRSŠTUŲŪVZŽ';
 
 /**
  * Words come back. Every word is first met easy, then returns a few levels later one step harder:
- * 1 all letters faint · 2 first letter faint + a spare or two · 3 no faint letters + spares ·
- * 4 letters block each other · 5 spares in the way too (two short words may share a level).
- * Short consonant–vowel words (groups 1–2) start at step 1, longer ones at step 2.
- * New words arrive in the word list's easy-to-hard order between the returns.
+ * 1 all letters faint · 2 first half of the letters faint · 3 first letter faint + a spare or two ·
+ * 4 no faint letters + spares · 5 letters block each other · 6 spares in the way too (two short words may share a level).
+ * Short consonant–vowel words (groups 1–2) and the player's own name start at step 1, longer ones at step 2.
+ * New words arrive in the word list's easy-to-hard order between the returns; the player's name is the third new word.
  */
-const LETTERS_GAP = { 1: 2, 2: 3, 3: 4, 4: 6 }; // levels until a word returns one step harder
-const LETTERS_SIZES = { 1: [6, 8], 2: [6, 8], 3: [7, 10], 4: [7, 10], 5: [8, 11], 6: [9, 12] };
+const LETTERS_LAST = 6;
+const LETTERS_GAP = { 1: 2, 2: 2, 3: 3, 4: 4, 5: 6 }; // levels until a word returns one step harder
+const LETTERS_SIZES = { 1: [6, 8], 2: [6, 8], 3: [6, 8], 4: [7, 10], 5: [7, 10], 6: [8, 11] };
+const LETTERS_BIG = { 1: [7, 10], 2: [7, 10], 3: [7, 10], 4: [8, 11], 5: [8, 11], 6: [8, 11] }; // for longer words
+const LETTERS_HUGE = [9, 12]; // two words that make a lot of letters
 
 function lettersRng(seed) {
   let a = seed >>> 0;
@@ -4720,9 +4725,14 @@ function lettersRng(seed) {
 }
 function lettersShuffle(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-/** The whole run of levels, worked out once: [{ step, words: [[word, picture, group]] }]. */
-const LETTERS_PLAN = (() => {
-  const order = [1, 2, 3, 4, 5].flatMap(g => lettersShuffle(lettersRng(7001 + g * 31), LETTER_WORDS.filter(w => w[2] === g)));
+/** The whole run of levels: [{ step, words: [[word, picture, group]] }]. own = the player's own word, or null. */
+function lettersMakePlan(own) {
+  // words added later (a 4th field) come after their group's original words, so the levels before them don't change
+  const order = [1, 2, 3, 4, 5].flatMap(g => [
+    ...lettersShuffle(lettersRng(7001 + g * 31), LETTER_WORDS.filter(w => w[2] === g && !w[3])),
+    ...LETTER_WORDS.filter(w => w[2] === g && w[3]),
+  ]);
+  if (own) order.splice(2, 0, [own.word, own.pic, 0]); // the name comes early, after the first two words
   const plan = [], due = [];
   let next = 0, sinceNew = 0;
   while (next < order.length || due.length) {
@@ -4735,22 +4745,28 @@ const LETTERS_PLAN = (() => {
     if (wantNew) { const w = order[next++]; item = { word: w, step: w[2] <= 2 ? 1 : 2 }; sinceNew = 0; }
     else { item = (ready.length ? ready[0] : due[0]); due.splice(due.indexOf(item), 1); sinceNew++; }
     const words = [item.word];
-    if (item.step === 5) { // a second short step-5 word that is nearly due can share the level
-      const mate = due.find(d => d.step === 5 && d.at <= n + 2 && d.word[0].length + item.word[0].length <= 12);
+    if (item.step === LETTERS_LAST) { // a second short last-step word that is nearly due can share the level
+      const mate = due.find(d => d.step === LETTERS_LAST && d.at <= n + 2 && d.word[0].length + item.word[0].length <= 12);
       if (mate) { due.splice(due.indexOf(mate), 1); words.push(mate.word); }
     }
     plan.push({ step: item.step, words });
-    if (item.step < 5) due.push({ word: item.word, step: item.step + 1, at: n + LETTERS_GAP[item.step] });
+    if (item.step < LETTERS_LAST) due.push({ word: item.word, step: item.step + 1, at: n + LETTERS_GAP[item.step] });
   }
   return plan;
-})();
-const LETTERS_COUNT = LETTERS_PLAN.length;
+}
+const lettersPlans = new Map();
+function lettersPlan(own) {
+  const key = own ? own.word + '|' + own.pic.length + own.pic.slice(-24) : '';
+  if (!lettersPlans.has(key)) { lettersPlans.set(key, lettersMakePlan(own)); if (lettersPlans.size > 6) lettersPlans.delete(lettersPlans.keys().next().value); }
+  return lettersPlans.get(key);
+}
+const LETTERS_COUNT = lettersPlan(null).length;
 
-/** Difficulty step of level n (see LETTERS_PLAN). */
-function lettersStep(n) { return LETTERS_PLAN[Math.min(n, LETTERS_COUNT) - 1].step; }
+/** Difficulty step of level n (see lettersMakePlan). */
+function lettersStep(n, own = null) { const P = lettersPlan(own); return P[Math.min(n, P.length) - 1].step; }
 
 /** The word(s) of level n. */
-function lettersWords(n) { return LETTERS_PLAN[Math.min(n, LETTERS_COUNT) - 1].words; }
+function lettersWords(n, own = null) { const P = lettersPlan(own); return P[Math.min(n, P.length) - 1].words; }
 
 // ---------- level generator ----------
 /** Cells a car would drive through to leave the lot, ignoring other cars. */
@@ -4799,33 +4815,28 @@ function lettersPlace(r, w, h, items) {
 }
 
 /** Level n of Letter cars: deterministic, and always finishable by taking spares first, then letters in order. */
-/** The player's own name joins as a second word at level 3 and every 5th level after. */
-function lettersHasOwn(n) { return n >= 3 && n % 5 === 3; }
-
 /**
  * Level n. own = the player's own word { word, pic } (their name; pic is their photo as a data URL, or their emoji),
- * or null. If the level won't build with the name in it, it's built without.
+ * or null: with a name, the name is one more word in the run of levels, met and practised like the others.
  */
 function generateLettersLevel(n, own = null) {
-  if (own && lettersHasOwn(n)) {
-    try { return lettersBuild(n, [lettersWords(n)[0], [own.word, own.pic, 0]]); } catch (e) { /* too big a car park: the usual level */ }
-  }
-  return lettersBuild(n, lettersWords(n));
+  return lettersBuild(n, lettersWords(n, own), lettersStep(n, own));
 }
 
-function lettersBuild(n, words) {
-  const step = lettersStep(n);
+function lettersBuild(n, words, step) {
   const total = words.reduce((t, x) => t + x[0].length, 0);
-  const [w, h] = total + (step >= 2 ? 3 : 0) > 17 ? LETTERS_SIZES[6] // a long name as well as a word
-    : total + (step >= 2 ? 3 : 0) > (step <= 2 ? 9 : 13) ? LETTERS_SIZES[Math.min(5, step + 2)] : LETTERS_SIZES[step];
+  const need = total + (step >= 3 ? 3 : 0);
+  const first = need > 17 ? LETTERS_HUGE : need > (step <= 3 ? 9 : 13) ? LETTERS_BIG[step] : LETTERS_SIZES[step];
+  const sizes = [first, LETTERS_BIG[step], LETTERS_HUGE].filter((x, i, a) => a.findIndex(y => y[0] === x[0] && y[1] === x[1]) === i);
   const used = new Set(words.flatMap(x => [...x[0]]));
-  for (let attempt = 0; attempt < 60; attempt++) {
+  for (let attempt = 0; attempt < 60 * sizes.length; attempt++) {
+    const [w, h] = sizes[Math.floor(attempt / 60)]; // a bigger lot if the letters won't fit
     const r = lettersRng(90001 + n * 7919 + attempt * 104729);
-    const spareN = step === 1 ? 0 : step === 2 ? 1 + Math.floor(r() * 2) : step === 3 ? 2 + Math.floor(r() * 2) : step === 4 ? 1 + Math.floor(r() * 2) : 2;
-    const spareLetters = lettersShuffle(r, [...LETTERS_ABC].filter(ch => !used.has(ch))).slice(0, Math.max(0, spareN - (attempt > 30 ? 1 : 0)));
+    const spareN = step <= 2 ? 0 : step === 3 ? 1 + Math.floor(r() * 2) : step === 4 ? 2 + Math.floor(r() * 2) : step === 5 ? 1 + Math.floor(r() * 2) : 2;
+    const spareLetters = lettersShuffle(r, [...LETTERS_ABC].filter(ch => !used.has(ch))).slice(0, Math.max(0, spareN - (attempt % 60 > 30 ? 1 : 0)));
     const items = [];
-    for (const ch of spareLetters) items.push({ letter: ch, spare: true, mode: step === 5 ? 'must' : 'free' });
-    for (const [word] of words) for (const ch of word) items.push({ letter: ch, spare: false, mode: step <= 3 ? 'free' : 'may' });
+    for (const ch of spareLetters) items.push({ letter: ch, spare: true, mode: step === LETTERS_LAST ? 'must' : 'free' });
+    for (const [word] of words) for (const ch of word) items.push({ letter: ch, spare: false, mode: step <= 4 ? 'free' : 'may' });
     const cars = lettersPlace(r, w, h, items);
     if (!cars) continue;
     cars.forEach((c, i) => { c.i = i; c.seats = SEATS_BY_LEN[2]; c.color = COLOR_KEYS[Math.floor(r() * COLOR_KEYS.length)]; c.where = 'lot'; });
@@ -4837,10 +4848,10 @@ function lettersBuild(n, words) {
   throw new Error('letters level ' + n + ' could not be built');
 }
 
-/** Replays the reference order (every car in turn must be able to drive out); steps 1–3 also need every car free at the start. */
+/** Replays the reference order (every car in turn must be able to drive out); steps 1–4 also need every car free at the start. */
 function lettersCheck(lv) {
   const st = createState(lv.grid);
-  if (lv.step <= 3) { const g = buildGrid(st); if (!st.cars.every(c => exitPath(st, c, g).ok)) return false; }
+  if (lv.step <= 4) { const g = buildGrid(st); if (!st.cars.every(c => exitPath(st, c, g).ok)) return false; }
   for (const c of st.cars) { if (!exitPath(st, c).ok) return false; c.where = 'gone'; }
   return true;
 }
@@ -5017,6 +5028,41 @@ function drawLettersPicture(ctx, pic, x, y, size) {
     ctx.fillStyle = 'rgba(240,120,140,0.55)'; ctx.beginPath(); ctx.arc(-s * 0.09, -s * 0.16, s * 0.025, 0, Math.PI * 2); ctx.arc(s * 0.09, -s * 0.16, s * 0.025, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#b8434f'; ctx.lineWidth = Math.max(1, s * 0.018);
     ctx.beginPath(); ctx.arc(0, -s * 0.17, s * 0.05, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+  } else if (pic === 'draw:ranka') { // a whole arm: sleeve at the shoulder, bent at the elbow, open hand up top
+    const s = size;
+    ctx.translate(x + size * 0.1, y); ctx.scale(1.3, 1.3); // fills the box like an emoji does
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#c98d5a'; ctx.lineWidth = s * 0.17; // outline
+    ctx.beginPath(); ctx.moveTo(-s * 0.3, s * 0.3); ctx.lineTo(s * 0.08, s * 0.22); ctx.lineTo(s * 0.18, -s * 0.12); ctx.stroke();
+    ctx.strokeStyle = '#f0bf8c'; ctx.lineWidth = s * 0.13; // upper arm and forearm
+    ctx.beginPath(); ctx.moveTo(-s * 0.3, s * 0.3); ctx.lineTo(s * 0.08, s * 0.22); ctx.lineTo(s * 0.18, -s * 0.12); ctx.stroke();
+    ctx.fillStyle = '#3f86e0'; // T-shirt sleeve
+    ctx.beginPath(); ctx.ellipse(-s * 0.36, s * 0.3, s * 0.13, s * 0.11, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f0bf8c'; ctx.strokeStyle = '#c98d5a'; ctx.lineWidth = Math.max(1, s * 0.02); // hand
+    ctx.beginPath(); ctx.ellipse(s * 0.2, -s * 0.2, s * 0.1, s * 0.09, 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    for (let k = 0; k < 4; k++) { // fingers
+      const fx = s * (0.12 + k * 0.055), top = -s * (0.36 + (k === 1 || k === 2 ? 0.05 : 0));
+      ctx.beginPath(); ctx.moveTo(fx, -s * 0.24); ctx.lineTo(fx + s * 0.02, top);
+      ctx.lineWidth = s * 0.055; ctx.strokeStyle = '#c98d5a'; ctx.stroke(); ctx.lineWidth = s * 0.04; ctx.strokeStyle = '#f0bf8c'; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(s * 0.12, -s * 0.17); ctx.lineTo(s * 0.03, -s * 0.25); // thumb
+    ctx.lineWidth = s * 0.055; ctx.strokeStyle = '#c98d5a'; ctx.stroke(); ctx.lineWidth = s * 0.04; ctx.strokeStyle = '#f0bf8c'; ctx.stroke();
+  } else if (pic === 'draw:galva') { // a head on a neck: hair, ears, eyes, smile
+    const s = size;
+    ctx.translate(x, y); ctx.scale(1.2, 1.2);
+    ctx.fillStyle = '#f5cfa6';
+    ctx.fillRect(-s * 0.07, s * 0.16, s * 0.14, s * 0.14); // neck
+    ctx.fillStyle = '#e8665a'; ctx.beginPath(); ctx.ellipse(0, s * 0.4, s * 0.3, s * 0.12, 0, Math.PI, Math.PI * 2); ctx.fill(); // collar
+    ctx.fillStyle = '#efc296'; // ears
+    ctx.beginPath(); ctx.ellipse(-s * 0.25, -s * 0.02, s * 0.05, s * 0.07, 0, 0, Math.PI * 2); ctx.ellipse(s * 0.25, -s * 0.02, s * 0.05, s * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f5cfa6'; ctx.beginPath(); ctx.ellipse(0, -s * 0.02, s * 0.24, s * 0.26, 0, 0, Math.PI * 2); ctx.fill(); // face
+    ctx.fillStyle = '#7a4a22'; // hair
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.14, s * 0.26, s * 0.17, 0, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-s * 0.26, -s * 0.14); ctx.quadraticCurveTo(-s * 0.05, -s * 0.02, s * 0.12, -s * 0.13); ctx.quadraticCurveTo(s * 0.2, -s * 0.06, s * 0.26, -s * 0.14); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2b2b3a'; ctx.beginPath(); ctx.arc(-s * 0.09, 0, s * 0.028, 0, Math.PI * 2); ctx.arc(s * 0.09, 0, s * 0.028, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(240,120,140,0.45)'; ctx.beginPath(); ctx.arc(-s * 0.14, s * 0.07, s * 0.035, 0, Math.PI * 2); ctx.arc(s * 0.14, s * 0.07, s * 0.035, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#b8434f'; ctx.lineWidth = Math.max(1, s * 0.022); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, s * 0.06, s * 0.07, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
   } else if (pic === 'draw:vaza') {
     const s = size;
     ctx.translate(x, y);
@@ -5098,7 +5144,7 @@ function lettersHooks(game) {
           ctx.fillStyle = later ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.8)'; rrect(ctx, b.x, b.y, b.w, b.h, 9); ctx.fill();
           ctx.setLineDash([6, 5]); ctx.lineWidth = cur ? 2.5 : 2; ctx.strokeStyle = cur ? 'rgba(60,85,130,0.85)' : 'rgba(90,110,140,0.45)';
           rrect(ctx, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 7); ctx.stroke(); ctx.setLineDash([]);
-          if (step === 1 || (step === 2 && i === 0)) {
+          if (step === 1 || (step === 2 && i < Math.ceil(words[w].length / 2)) || (step === 3 && i === 0)) { // all · first half · the first
             ctx.font = `900 ${Math.round(Math.min(b.w * 0.8, b.h * 0.5))}px ${LETTERS_FONT}`;
             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.fillStyle = later ? 'rgba(40,60,95,0.13)' : 'rgba(40,60,95,0.22)'; ctx.fillText(words[w][i], b.x + b.w / 2, b.y + b.h / 2);
