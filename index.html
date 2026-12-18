@@ -112,6 +112,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .mixIco.mix-count{letter-spacing:-1px;color:#2f7fd2}
 .mixIco.mix-pattern i{display:block;width:6px;height:6px;border-radius:50%;background:#e2453c}
 .mixIco.mix-pattern i:nth-child(2){background:#2f7fd2}
+.mixIco.mix-read span{font:900 13px system-ui,sans-serif;background:#fff;color:#22304a;border:1.5px solid #8a96a8;border-radius:4px;padding:0 2px;letter-spacing:.5px}
 .mixIco.mix-rhythm{gap:2px;align-items:flex-end}
 .mixIco.mix-rhythm i{display:block;width:5px;height:9px;border-radius:3px 3px 1px 1px;background:#e2453c}
 .mixIco.mix-rhythm i:nth-child(2){background:#2f7fd2}.mixIco.mix-rhythm i:nth-child(3){background:#b9c0cc}
@@ -2198,6 +2199,8 @@ const STR = {
     rhythmTip: 'People come in a colour pattern. The car at the front takes its colour and leaves when the colour changes, so line up the car that comes next!',
     rhythmSpeed: 'Walking', rhythm_slow: 'Slow', rhythm_normal: 'Normal', rhythm_fast: 'Fast',
 
+    readName: 'Reading', readLevel: 'Reading {n}', mixType_read: 'Reading', progRead: 'Reading',
+    readTip: 'The people hold up a word. Find the car with its picture! Longer words need longer cars.',
     // strings:mix
     paradeTitle: 'Pattern parade', paradePlay: 'Pattern parade · {n}', paradeLevel: 'Parade {n}', mixType_parade: 'Parade', progParade: 'Pattern parade',
     tip_parade: 'Keep the parade going! The next car is a secret: follow the colour pattern to pick it. Stuck? After two wrong tries the people at the front show their colour.',
@@ -2287,6 +2290,8 @@ const STR = {
     rhythmTip: 'Žmonės ateina spalvų raštu. Priekinis automobilis paima savo spalvos žmones ir išvažiuoja, kai spalva pasikeičia, todėl už jo pastatyk tą, kuris bus kitas!',
     rhythmSpeed: 'Ėjimas', rhythm_slow: 'Lėtai', rhythm_normal: 'Įprastai', rhythm_fast: 'Greitai',
 
+    readName: 'Skaitymas', readLevel: 'Skaitymas {n}', mixType_read: 'Skaitymas', progRead: 'Skaitymas',
+    readTip: 'Žmonės laiko žodį. Surask mašiną su jo paveikslėliu! Ilgesniems žodžiams reikia ilgesnės mašinos.',
     // strings:mix
     paradeTitle: 'Raštų paradas', paradePlay: 'Raštų paradas · {n}', paradeLevel: 'Paradas {n}', mixType_parade: 'Paradas', progParade: 'Raštų paradas',
     tip_parade: 'Tęsk paradą! Kitas automobilis – paslaptis: sek spalvų raštą ir išsirink jį. Nepavyksta? Po dviejų klaidų priekyje stovintys žmonės parodys savo spalvą.',
@@ -4259,8 +4264,8 @@ class Renderer {
       ctx.restore();
     }
     // the front of the roof shows one marker (badge, ?, or padlock); the arrow then uses the back half
-    const badge = vc.hidden || vc.locked || vc.letter ? null : this.badgeFor(vc.color);
-    const marker = variant === 'lot' && (badge || vc.hidden || vc.locked || vc.letter);
+    const badge = vc.hidden || vc.locked || vc.letter || vc.pic ? null : this.badgeFor(vc.color);
+    const marker = variant === 'lot' && (badge || vc.hidden || vc.locked || vc.letter || vc.pic);
     const sp = carSprite(base, vc.len, col, vc.seats, d, vc.letter && variant === 'spot' ? 'plain' : marker ? 'lotb' : variant);
     ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(k * fx, k);
     ctx.drawImage(sp.img, -sp.ox / d, -sp.oy / d, sp.img.width / d, sp.img.height / d);
@@ -4289,6 +4294,10 @@ class Renderer {
     }
     const frontY = carDims(base, vc.len).L * -0.5 + 0.3 * base;
     if (vc.letter) drawCarLetter(ctx, vc.letter, x, y, ang, base, k, variant === 'lot' ? carDims(base, vc.len).L * -0.5 + 0.42 * base : 0, variant === 'lot' ? 0.62 : 0.7);
+    if (vc.pic && variant === 'lot' && this.kids && this.kids.drawPic) { // a kids mode's picture on the front of the roof, kept upright
+      const ly = carDims(base, vc.len).L * -0.5 + 0.42 * base;
+      this.kids.drawPic(this, ctx, vc.pic, x - ly * Math.sin(ang) * k, y + ly * Math.cos(ang) * k, base * k);
+    }
     if (vc.hidden && variant === 'lot') {
       // question mark at the front, upright
       const ly = frontY;
@@ -5316,6 +5325,12 @@ function decodeAnyProgress(code) {
   const fields = progressFields();
   const now = decodeProgress(code, fields.length);
   if (now) return now;
+  // codes from v23–v29: before Reading existed
+  const v23 = fields.length !== 8 && decodeProgress(code, 8);
+  if (v23) {
+    const byKey = { main: v23[0], endless: v23[1], free: v23[2], letters: v23[3], count: v23[4], rhythm: v23[5], parade: v23[6], mix: v23[7] };
+    return fields.map(f => byKey[f.key] || 1);
+  }
   const old = decodeProgress(code, 7);
   if (!old) return null;
   const byKey = { main: old[0], endless: old[1], free: old[2], letters: old[3], count: old[4], mix: old[6] };
@@ -5716,7 +5731,7 @@ function rhythmSave() {
   return p;
 }
 
-const RHYTHM_HEAD = 2.4; // the line stands this many places back; the front person walks the rest
+const RHYTHM_HEAD = 2.4; // at Normal speed the line stands this many places back; the front person walks the rest
 const rhythmEase = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 
 /** Live clock for the level being played. */
@@ -5725,6 +5740,7 @@ class RhythmRun {
     this.app = app; this.lv = lv;
     const sp = RHYTHM_SPEED[rhythmSave().speed] || RHYTHM_SPEED.normal;
     this.T = lv.pace * sp.wait; this.G = sp.gap;
+    this.head = RHYTHM_HEAD * sp.wait; // more time to walk = further to walk: Slow stands further back, Fast closer
     this.clock = 0; this.lastBoard = -1e9; this.started = false;
     this.wait = 0; this.front = 0; this.wrong = 0; // seconds waited in total and by the front person; wrong cars sent back
     this.left = (lv.shown || []).map(x => ({ ...x, ex: true })); // cars that already drove off, newest last
@@ -5759,14 +5775,14 @@ class RhythmRun {
 
   /** How far (in places) the front person still has to walk: the line's ticking clock. */
   walkLeft() {
-    if (!this.started) return RHYTHM_HEAD;
-    return RHYTHM_HEAD * (1 - rhythmEase(Math.min(1, (this.clock - this.lastBoard) / this.T)));
+    if (!this.started) return this.head;
+    return this.head * (1 - rhythmEase(Math.min(1, (this.clock - this.lastBoard) / this.T)));
   }
   /** The line's front stands above the boarding bay, so people step straight down into the car. */
   queueShift(i) {
     const r = this.app.renderer, L = r && r.L;
     const base = L && L.qStep ? Math.max(0, (r.bayRect(0).x + r.bayRect(0).w / 2 - L.qX0) / L.qStep) : 0;
-    return base + (i === 0 ? this.walkLeft() : RHYTHM_HEAD);
+    return base + (i === 0 ? this.walkLeft() : this.head);
   }
   /** The rank sits on the right (boarding bay first, then the cars lined up behind it); the conveyor takes the left. */
   bayRect(r, i) {
@@ -6402,6 +6418,315 @@ registerKidsMode('parade', {
 });
 
 
+// ---- reading.js ----
+// Reading: people come in groups, each holding up a white board with one letter, so a group spells a word.
+// The cars carry pictures. Tap the car whose picture is the front group's word: they all get in and ride off.
+// Longer words need longer cars (4, 6 or 10 seats). Early on every word has its own colour, so colour alone
+// finds the car; later the colours run out and the words have to be read. Our own design for CarSorter.
+
+// ---------- levels ----------
+const READ_COLOURS = ['r', 'b', 'y', 'g', 'p', 'o'];
+/**
+ * Steps. groups: which word groups of the letter-word list may come up (1 short ... 5 long); words: groups of
+ * people in the level; decoys: extra cars with other pictures; colours: how colour helps —
+ * 'own' every word its own colour and decoys in other colours · 'size' decoys share a word's colour but not its
+ * length · number: only that many colours for everything, decoys as alike as possible.
+ */
+const READ_STEPS = [
+  { from: 1, groups: [1], words: 3, decoys: 2, colours: 'own', w: 6, h: 9 },
+  { from: 6, groups: [1, 2], words: 3, decoys: 3, colours: 'size', w: 6, h: 10 },
+  { from: 13, groups: [1, 2, 4], words: 4, decoys: 3, colours: 3, w: 7, h: 10 },
+  { from: 23, groups: [1, 2, 4, 3], words: 4, decoys: 4, colours: 2, w: 7, h: 11 },
+  { from: 35, groups: [1, 2, 3, 4, 5], words: 4, decoys: 5, colours: 1, w: 8, h: 11 },
+];
+const READ_MISTAKE = 150;
+
+function readStep(n) { let s = 1; READ_STEPS.forEach((x, i) => { if (n >= x.from) s = i + 1; }); return s; }
+/** Car length for a word: up to 4 letters a 4-seater, up to 6 a 6-seater, longer words the 10-seat bus. */
+function readLen(word) { const n = [...word].length; return n <= 4 ? 2 : n <= 6 ? 3 : 4; }
+
+function readRng(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let x = a; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+}
+function readShuffle(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/** Cells a car drives through to leave the lot, ignoring other cars. */
+function readLine(c, w, h) {
+  const cells = carCells(c), last = cells[cells.length - 1];
+  const dx = [0, 1, 0, -1][c.dir / 2], dy = [-1, 0, 1, 0][c.dir / 2];
+  const out = [];
+  let [x, y] = last;
+  for (;;) { x += dx; y += dy; if (x < 0 || y < 0 || x >= w || y >= h) return out; out.push(y * w + x); }
+}
+
+/** Nobody blocks anybody: any car can always drive out, and a wrong one comes back to its own place. */
+function readPlace(r, w, h, items) {
+  const placed = [], occ = new Set(), lines = new Set();
+  for (const it of items) {
+    let ok = null;
+    for (let a = 0; a < 900 && !ok; a++) {
+      const c = { x: Math.floor(r() * w), y: Math.floor(r() * h), dir: [0, 2, 4, 6][Math.floor(r() * 4)], len: it.len };
+      const cells = carCells(c);
+      if (!cells.every(([x, y]) => x >= 0 && y >= 0 && x < w && y < h && !occ.has(y * w + x) && !lines.has(y * w + x))) continue;
+      const line = readLine(c, w, h);
+      if (line.some(q => occ.has(q))) continue;
+      ok = { c, cells, line };
+    }
+    if (!ok) return null;
+    for (const [x, y] of ok.cells) occ.add(y * w + x);
+    for (const q of ok.line) lines.add(q);
+    placed.push({ ...ok.c, color: it.color, word: it.word, pic: it.pic });
+  }
+  return placed;
+}
+
+const readCache = new Map();
+
+/** Level n: deterministic. Words come back across levels (picked from the word list each level). */
+function generateReadLevel(n) {
+  if (readCache.has(n)) return readCache.get(n);
+  const step = readStep(n), S = READ_STEPS[step - 1];
+  const pool = LETTER_WORDS.filter(w => S.groups.includes(w[2])).map(([word, pic]) => ({ word, pic, len: readLen(word) }));
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const r = readRng(77003 + n * 7919 + attempt * 104729);
+    const words = readShuffle(r, pool.slice()).slice(0, S.words);
+    const rest = pool.filter(p => !words.includes(p));
+    let cols, decoys;
+    if (S.colours === 'own' || S.colours === 'size') {
+      cols = readShuffle(r, READ_COLOURS.slice());
+      words.forEach((w, k) => { w.color = cols[k]; });
+      const free = cols.slice(S.words);
+      if (S.colours === 'own') decoys = readShuffle(r, rest.slice()).slice(0, S.decoys).map((d, k) => ({ ...d, color: free[k % free.length] }));
+      else { // each decoy borrows a word's colour, with a different car length
+        decoys = [];
+        for (const d of readShuffle(r, rest.slice())) {
+          if (decoys.length >= S.decoys) break;
+          const twin = words.find(w => w.len !== d.len && !decoys.some(x => x.color === w.color));
+          if (twin) decoys.push({ ...d, color: twin.color });
+        }
+      }
+    } else {
+      cols = readShuffle(r, READ_COLOURS.slice()).slice(0, S.colours);
+      words.forEach((w, k) => { w.color = cols[k % cols.length]; });
+      // decoys look like the words: same car length (and colour) where the list allows, same first letter if possible
+      decoys = [];
+      const left = readShuffle(r, rest.slice());
+      for (let k = 0; k < S.decoys; k++) {
+        const w = words[k % words.length];
+        const pick = left.find(d => d.len === w.len && d.word[0] === w.word[0]) || left.find(d => d.len === w.len) || left[0];
+        if (!pick) break;
+        left.splice(left.indexOf(pick), 1);
+        decoys.push({ ...pick, color: w.color });
+      }
+    }
+    if (decoys.length < S.decoys) continue;
+    // long cars first, they're the hardest to fit
+    const items = [...words.map(w => ({ ...w })), ...decoys].sort((a, b) => b.len - a.len);
+    const placed = readPlace(r, S.w, S.h, items);
+    if (!placed) continue;
+    const cars = readShuffle(r, placed);
+    cars.forEach((c, i) => { c.i = i; });
+    const lv = {
+      kind: 'read', n, step, w: S.w, h: S.h, s: 1, c: encodeCars(cars), q: '', paced: 1,
+      words: words.map(w => w.word), wcols: words.map(w => w.color), pics: cars.map(c => c.pic), carWords: cars.map(c => c.word),
+    };
+    readCache.set(n, lv);
+    if (readCache.size > 40) readCache.delete(readCache.keys().next().value);
+    return lv;
+  }
+  throw new Error('reading level ' + n + ' could not be built');
+}
+
+// ---------- rules ----------
+class ReadGame {
+  constructor(lv, st) {
+    this.lv = lv; this.st = st;
+    this.gi = 0; this.mistakes = 0;
+    this.view = { boarded: 0 }; // groups that have got into their car (the drawn queue lags the rules a little)
+  }
+  word() { return this.lv.words[this.gi]; }
+  score() { return Math.max(100, 1000 - READ_MISTAKE * this.mistakes); }
+  stars() { return this.mistakes === 0 ? 3 : this.mistakes <= 2 ? 2 : 1; }
+  /** Tap car i: the right picture takes the front group away; any other drives up, shakes "no" and goes back. */
+  tap(i) {
+    const st = this.st, c = st.cars[i];
+    if (st.status !== 'play' || c.where !== 'lot') return [];
+    const p = exitPath(st, c);
+    if (!p.ok) return [{ t: 'bump', car: i, ...p }];
+    const drive = { t: 'exit', car: i, spot: 0, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } };
+    if (this.lv.carWords[i] !== this.word()) { this.mistakes++; return [drive, { t: 'rdno', car: i }]; }
+    c.where = 'gone';
+    const g = this.gi++;
+    const ev = [drive, { t: 'rdboard', car: i, group: g, color: this.lv.wcols[g], n: [...this.lv.words[g]].length }, { t: 'leave', car: i }];
+    if (this.gi >= this.lv.words.length) { st.status = 'won'; ev.push({ t: 'win' }); }
+    return ev;
+  }
+}
+
+/** Plays a level by always taking the right car. */
+function readPlay(lv) {
+  const st = createState(lv), g = new ReadGame(lv, st);
+  for (let k = 0; k < 50 && st.status === 'play'; k++) {
+    const i = lv.carWords.findIndex((w, j) => w === g.word() && st.cars[j].where === 'lot');
+    if (i < 0) break;
+    g.tap(i);
+  }
+  return { won: st.status === 'won', g };
+}
+
+// ---------- drawing ----------
+const readEase = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+
+function readHooks(game) {
+  const words = game.lv.words.map(w => [...w]);
+  const pos = []; // drawn place of each person along the line (they walk forward smoothly)
+  let lastT = 0;
+  const H = {
+    noQueue: true,
+    layoutTop(r, L) {
+      // room above the bays for people with boards over their heads
+      L.rdStep = Math.max(24, L.persH * 0.7);
+      L.rdSign = Math.round(L.rdStep * 0.95);
+      L.rdPersH = L.persH;
+      L.rdBase = L.queueY + L.rdSign + L.rdPersH + 8;
+      L.spotsY = L.rdBase + 6;
+    },
+    bayRect(r, i) { // one bay, under the front of the line
+      const L = r.L;
+      if (i > 0) return { x: -999, y: -999, w: 40, h: 60 }; // only one bay: the others are off screen
+      return { x: L.spotsX0 + 3, y: L.spotsY + 4, w: L.slotW - 6, h: L.spotsH - 8 };
+    },
+    /** Picture on a car's roof: a white disc with the picture, kept upright. */
+    drawPic(r, ctx, pic, x, y, base) {
+      const R = base * 0.4; // a little wider than the roof: big enough to recognise at a glance
+      ctx.save();
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(25,30,45,0.35)'; ctx.lineWidth = Math.max(1, base * 0.03);
+      ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawLettersPicture(ctx, pic, x, y, R * 1.65);
+      ctx.restore();
+    },
+    drawUnder(r, ctx, now) {
+      const L = r.L, d = r.dpr, dt = Math.min(0.1, Math.max(0, (now - (lastT || now)) / 1000)); lastT = now;
+      // where everyone should stand: groups in order, a gap between groups, the front group at the left
+      let s = 0;
+      const x0 = 14 + L.rdStep / 2;
+      for (let g = game.view.boarded; g < words.length; g++) {
+        for (let k = 0; k < words[g].length; k++) {
+          const key = g * 20 + k, target = s + k;
+          if (pos[key] == null) pos[key] = target + 4;
+          pos[key] -= Math.min(Math.max(0, pos[key] - target), dt * 7 * r.speedK());
+        }
+        s += words[g].length + 0.8;
+      }
+      for (let g = words.length - 1; g >= game.view.boarded; g--) {
+        const front = g === game.view.boarded, col = game.lv.wcols[g];
+        for (let k = words[g].length - 1; k >= 0; k--) {
+          const ps = pos[g * 20 + k], x = x0 + ps * L.rdStep;
+          if (x > r.cssW + L.rdStep) continue;
+          const walking = ps - Math.floor(ps + 0.001) > 0.02;
+          const bob = walking ? -Math.abs(Math.sin(now / 90 + k)) * 2 : front ? Math.sin(now / 260 + k * 0.6) * 1.2 : 0;
+          const sp = personSprite(L.rdPersH * d, col), yb = L.rdBase + bob;
+          ctx.drawImage(sp.img, x - sp.ox / d, yb - sp.oy / d, sp.img.width / d, sp.img.height / d);
+          // the board held up over the head
+          const bw = L.rdSign, bh = L.rdSign, by = yb - L.rdPersH * 0.95 - bh;
+          ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(x, by + bh); ctx.lineTo(x, yb - L.rdPersH * 0.8); ctx.stroke();
+          ctx.fillStyle = '#ffffff'; ctx.strokeStyle = front ? 'rgba(255,150,30,0.95)' : 'rgba(43,58,85,0.35)'; ctx.lineWidth = front ? 2.5 : 1.5;
+          rrect(ctx, x - bw / 2, by, bw, bh, 5); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#22304a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = `900 ${Math.round(bh * 0.72)}px system-ui, sans-serif`;
+          ctx.fillText(words[g][k], x, by + bh * 0.55);
+        }
+      }
+    },
+    event(r, e, vc) {
+      const L = r.L;
+      switch (e.t) {
+        case 'rdboard': { // the front group gets in, one after another
+          const x0 = 14 + L.rdStep / 2;
+          for (let k = 0; k < e.n; k++) {
+            const ps = pos[e.group * 20 + k] ?? k;
+            r.flyers.push({ car: e.car, seat: k, color: e.color, t0: r.now + k * 90, dur: 300 / r.speedK(), fx: x0 + ps * L.rdStep, fy: L.rdBase - L.rdPersH * 0.78 });
+          }
+          game.view.boarded = e.group + 1;
+          sfx('pop');
+          return 0.2 + e.n * 0.09;
+        }
+        case 'rdno': { // not this picture: shakes its head in the bay and goes back to its place
+          sfx('refuse'); vibrate(15);
+          const off = { x: 0, y: 0 }; vc.rattle = off;
+          r.anim(0.6, p => { off.x = Math.sin(p * Math.PI * 8) * (1 - p) * 0.12 * L.spotCs; }, () => {
+            if (vc.rattle === off) vc.rattle = null;
+            const s0 = r.spotPose(vc, 0), tg = r.lotPose(vc);
+            vc.mode = 'fly'; vc.fx = s0.x; vc.fy = s0.y; vc.fang = 0; vc.fk = 1; vc.lifted = 0;
+            r.anim(0.55, p => {
+              const q = readEase(p);
+              vc.fx = s0.x + (tg.x - s0.x) * q; vc.fy = s0.y + (tg.y - s0.y) * q - Math.sin(Math.PI * q) * L.cs * 0.8;
+              vc.fang = tg.ang * q; vc.lifted = Math.sin(Math.PI * q);
+            }, () => { vc.mode = 'lot'; vc.lifted = 0; });
+          });
+          return 1.2;
+        }
+      }
+      return 0;
+    },
+  };
+  return H;
+}
+
+// ---------- in the app ----------
+function readSave() { return kidsProgress('read'); }
+
+function startRead(app, n) {
+  const lv = generateReadLevel(n);
+  const game = new ReadGame(lv, null);
+  app.read = game;
+  app.nextKids = readHooks(game);
+  app.startGame(lv, 'read', n);
+  game.st = app.st;
+  for (const vc of app.renderer.vis.cars) vc.pic = lv.pics[vc.i];
+  app.refreshHud();
+}
+
+function readTap(app, x, y) {
+  const st = app.st, g = app.read;
+  if (!st || !g || st.status !== 'play') return;
+  const r = app.renderer;
+  r.poke();
+  if (r.pending.length || r.flyers.length) return; // one car at a time
+  const i = r.hit(x, y, k => st.cars[k].where === 'lot' && r.vis.cars[k].mode === 'lot');
+  if (i < 0) return;
+  const ev = g.tap(i);
+  if (!ev.length) return;
+  if (app.tipShown) app.hideTip(true);
+  r.play(ev);
+  app.refreshHud();
+}
+
+function readLevels(app) {
+  app.kidsLevelScreen({ id: 'read', title: t('readName'), start: n => startRead(app, n) });
+}
+
+registerKidsMode('read', {
+  homeLabel: () => t('readName'),
+  start: (app, n) => startRead(app, n),
+  tap: readTap,
+  score: app => (app.read ? app.read.score() : 1000),
+  stars: app => (app.read ? app.read.stars() : 3),
+  label: n => t('readLevel', { n }),
+  showLevels: readLevels,
+  finish: app => app.kidsWin({
+    id: 'read', n: app.levelNum, score: app.read.score(), stars: app.read.stars(),
+    next: k => startRead(app, k), replay: k => startRead(app, k), levels: () => readLevels(app),
+  }),
+  tip: 'readTip',
+  noBoosters: true,
+  mixIcon: '<span>AB</span>',
+  mixLabel: 'mixType_read',
+  progLabel: 'progRead',
+});
+
 // ---- ui.js ----
 // Screens, dialogs, boosters, scoring and the game controller.
 
@@ -6712,6 +7037,10 @@ class App {
     if (bad >= 0) m.plan.length = bad;
     m.types = m.types.filter(x => known.includes(x));
     if (!m.types.length) m.types = known;
+    // a game type that's new in this version starts switched on (once: a parent can still turn it off)
+    if (!m.seenTypes) m.seenTypes = known.filter(x => x !== 'read'); // saves from before Reading existed
+    for (const x of known) if (!m.seenTypes.includes(x) && !m.types.includes(x)) m.types.push(x);
+    m.seenTypes = known.slice();
     return m;
   }
 
