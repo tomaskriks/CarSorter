@@ -128,8 +128,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 .lvl .stars i svg{width:13px;height:13px;fill:#dfe3e8}
 .lvl .stars i.on svg{fill:#ffc62e;stroke:#b87f00;stroke-width:1.5}
 #modal{position:absolute;inset:0;background:rgba(10,20,30,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
-.mHome{position:absolute;top:12px;left:12px;width:44px;height:44px;border:0;border-radius:50%;background:#eef2f7;color:#2b3a55;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
-.mHome .ico{width:24px;height:24px;stroke-width:2.2}.mHome:active{transform:scale(.92)}
 .card{position:relative;width:min(380px,100%);max-height:100%;overflow-y:auto;background:#fff;border-radius:26px;padding:22px 20px 20px;box-shadow:0 18px 40px rgba(0,0,0,.3);animation:pop .25s ease-out}
 @keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
 .card h3{margin:0 0 12px;text-align:center;font-size:26px;font-weight:900}
@@ -2208,6 +2206,8 @@ const STR = {
     readTip: 'The people hold up a word. Find the car with its picture! Longer words need longer cars.',
     shapesName: 'Shapes', shapesLevel: 'Shapes {n}', mixType_shapes: 'Shapes', progShapes: 'Shapes',
     shapesTip: 'Find the car that looks just the same, and park it in the glowing space!',
+    picsName: 'Pictures', picsLevel: 'Pictures {n}', mixType_pics: 'Pictures', progPics: 'Pictures',
+    picsTip: 'Find the car with the same picture, and park it in the glowing space!',
     // strings:mix
     paradeTitle: 'Pattern parade', paradePlay: 'Pattern parade · {n}', paradeLevel: 'Parade {n}', mixType_parade: 'Parade', progParade: 'Pattern parade',
     tip_parade: 'Keep the parade going! The next car is a secret: follow the colour pattern to pick it. Stuck? After two wrong tries the people at the front show their colour.',
@@ -2303,6 +2303,8 @@ const STR = {
     readTip: 'Žmonės laiko žodį. Surask mašiną su jo paveikslėliu! Ilgesniems žodžiams reikia ilgesnės mašinos.',
     shapesName: 'Formos', shapesLevel: 'Formos {n}', mixType_shapes: 'Formos', progShapes: 'Formos',
     shapesTip: 'Rask lygiai tokią pačią mašiną ir pastatyk ją į šviečiančią vietą!',
+    picsName: 'Paveikslėliai', picsLevel: 'Paveikslėliai {n}', mixType_pics: 'Paveikslėliai', progPics: 'Paveikslėliai',
+    picsTip: 'Rask mašiną su tokiu pačiu paveikslėliu ir pastatyk ją į šviečiančią vietą!',
     // strings:mix
     paradeTitle: 'Raštų paradas', paradePlay: 'Raštų paradas · {n}', paradeLevel: 'Paradas {n}', mixType_parade: 'Paradas', progParade: 'Raštų paradas',
     tip_parade: 'Tęsk paradą! Kitas automobilis – paslaptis: sek spalvų raštą ir išsirink jį. Nepavyksta? Po dviejų klaidų priekyje stovintys žmonės parodys savo spalvą.',
@@ -5436,21 +5438,21 @@ function progressFields() {
   ];
 }
 /** Older codes held 7 numbers (with the first Pattern parade, now gone, in 6th place): read them into today's order. */
+/** The order of the numbers in older progress codes, newest first. */
+const PROGRESS_LAYOUTS = [
+  ['main', 'endless', 'free', 'letters', 'count', 'rhythm', 'parade', 'read', 'shapes', 'mix'], // v37
+  ['main', 'endless', 'free', 'letters', 'count', 'rhythm', 'parade', 'read', 'mix'], // v30–v36
+  ['main', 'endless', 'free', 'letters', 'count', 'rhythm', 'parade', 'mix'], // v23–v29
+];
 function decodeAnyProgress(code) {
   const fields = progressFields();
   const now = decodeProgress(code, fields.length);
   if (now) return now;
-  // codes from v30–v36: before Shapes existed
-  const v30 = fields.length !== 9 && decodeProgress(code, 9);
-  if (v30) {
-    const byKey = { main: v30[0], endless: v30[1], free: v30[2], letters: v30[3], count: v30[4], rhythm: v30[5], parade: v30[6], read: v30[7], mix: v30[8] };
-    return fields.map(f => byKey[f.key] || 1);
-  }
-  // codes from v23–v29: before Reading existed
-  const v23 = fields.length !== 8 && decodeProgress(code, 8);
-  if (v23) {
-    const byKey = { main: v23[0], endless: v23[1], free: v23[2], letters: v23[3], count: v23[4], rhythm: v23[5], parade: v23[6], mix: v23[7] };
-    return fields.map(f => byKey[f.key] || 1);
+  // codes from earlier versions, which had fewer game types
+  for (const keys of PROGRESS_LAYOUTS) {
+    if (keys.length === fields.length) continue;
+    const v = decodeProgress(code, keys.length);
+    if (v) return fields.map(f => v[keys.indexOf(f.key)] || 1);
   }
   const old = decodeProgress(code, 7);
   if (!old) return null;
@@ -6942,7 +6944,7 @@ function shapePlace(r, items) {
     if (!ok) return null;
     for (const [x, y] of ok.cells) occ.add(y * SHAPE_W + x);
     for (const q of ok.line) lines.add(q);
-    placed.push({ ...ok.c, color: it.color, shape: it.shape });
+    placed.push({ ...ok.c, color: it.color, shape: it.shape }); // shape: a shape, or a picture in the Pictures mode
   }
   return placed;
 }
@@ -7063,7 +7065,23 @@ function shapePath(ctx, k, x, y, r) {
   }
 }
 
-function shapeHooks(game) {
+/** How Formos draws its things: a white shape on the car; the shape's outline in a space. */
+const SHAPE_LOOK = {
+  car(ctx, shape, x, y, base) {
+    shapePath(ctx, shape, x, y, base * 0.23);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.lineWidth = Math.max(1.5, base * 0.045); ctx.strokeStyle = 'rgba(20,28,45,0.75)'; ctx.lineJoin = 'round'; ctx.stroke();
+  },
+  bay(ctx, bay, x, y, size) {
+    const col = bay.color ? PALETTE[bay.color].base : '#7c8494';
+    shapePath(ctx, bay.shape, x, y, size * 0.26);
+    ctx.fillStyle = bay.color ? col + '33' : 'rgba(124,132,148,0.15)'; ctx.fill();
+    ctx.lineWidth = 3; ctx.setLineDash([5, 4]); ctx.strokeStyle = col; ctx.stroke(); ctx.setLineDash([]);
+  },
+};
+
+/** Drawing for a twins-and-spaces game; look draws a car's thing and a space's outline (Formos and Pictures). */
+function shapeHooks(game, look = SHAPE_LOOK) {
   const n = game.lv.bays.length, twins = game.lv.bays[0].kind === 'free';
   const perRow = twins ? 4 : n <= 3 ? n : Math.ceil(n / 2), rows = Math.ceil(n / perRow); // two pairs a row; spaces in one row, or two even rows
   const H = {
@@ -7086,13 +7104,7 @@ function shapeHooks(game) {
       return { x: x0 + (j + extra) * L.shSlot + 3, y: L.spotsY + row * L.shRowH + 4, w: L.shSlot - 6, h: L.shRowH - 8 };
     },
     /** The big shape: white with a dark edge on the car's colour, upright whichever way the car faces. */
-    drawPic(r, ctx, shape, x, y, base) {
-      ctx.save();
-      shapePath(ctx, shape, x, y, base * 0.23);
-      ctx.fillStyle = '#ffffff'; ctx.fill();
-      ctx.lineWidth = Math.max(1.5, base * 0.045); ctx.strokeStyle = 'rgba(20,28,45,0.75)'; ctx.lineJoin = 'round'; ctx.stroke();
-      ctx.restore();
-    },
+    drawPic(r, ctx, shape, x, y, base) { ctx.save(); look.car(ctx, shape, x, y, base); ctx.restore(); },
     drawUnder(r, ctx, now) {
       const L = r.L, bi = game.view.bi, pulse = 0.55 + 0.45 * Math.sin(now / 220);
       if (twins) for (let p = 0; p < n; p += 2) { // each pair sits on its own little mat, with "=" between the two spaces
@@ -7106,12 +7118,7 @@ function shapeHooks(game) {
         ctx.fillStyle = next ? 'rgba(255,248,225,0.95)' : 'rgba(255,255,255,0.8)'; rrect(ctx, b.x, b.y, b.w, b.h, 10); ctx.fill();
         ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(60,85,130,0.6)';
         rrect(ctx, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 8); ctx.stroke(); ctx.setLineDash([]);
-        if (bay.kind === 'shape' && !game.view.parked[i]) { // the shape that fits, in its colour (or grey)
-          const col = bay.color ? PALETTE[bay.color].base : '#7c8494';
-          shapePath(ctx, bay.shape, b.x + b.w / 2, b.y + b.h / 2, Math.min(b.w, b.h) * 0.26);
-          ctx.fillStyle = bay.color ? col + '33' : 'rgba(124,132,148,0.15)'; ctx.fill();
-          ctx.lineWidth = 3; ctx.setLineDash([5, 4]); ctx.strokeStyle = col; ctx.stroke(); ctx.setLineDash([]);
-        }
+        if (bay.kind === 'shape' && !game.view.parked[i]) { ctx.save(); look.bay(ctx, bay, b.x + b.w / 2, b.y + b.h / 2, Math.min(b.w, b.h)); ctx.restore(); } // what fits here
         if (next) { ctx.lineWidth = 4; ctx.strokeStyle = `rgba(255,150,30,${pulse})`; rrect(ctx, b.x + 1, b.y + 1, b.w - 2, b.h - 2, 10); ctx.stroke(); }
       }
     },
@@ -7218,6 +7225,170 @@ registerKidsMode('shapes', {
   mixIcon: '<b style="color:#ee4a3f">●</b><b style="color:#2f78ea">▲</b>',
   mixLabel: 'mixType_shapes',
   progLabel: 'progShapes',
+});
+
+// ---- pictures.js ----
+// Pictures: Formos with pictures from the word games instead of shapes. First twins (the same picture in the
+// same colour), then spaces that show the picture, then only its shadow, and at the end decoys that look alike.
+// The rules and drawing are Formos's own (shapes.js). Our own design for CarSorter.
+
+/** Pictures that read well small, in groups of look-alikes (the last step's decoys come from a space's own group). */
+const PIC_GROUPS = [
+  ['🐱', '🐶', '🦊', '🐭', '🐻', '🐺'],
+  ['🐮', '🐷', '🐴', '🐐'],
+  ['🐔', '🦆', '🦜'],
+  ['🐘', '🦒', '🦁', '🐸', '🐟', '🐝'],
+  ['🍎', '🍅', '🎃'],
+  ['🍌', '🍋', '🧀', '🥕'],
+  ['🚗', '🚂', '🚢', '🚲', '✈️', '🚀'],
+  ['⭐', '☀️', '🌸', '❄️'],
+  ['⚽', '🎈', '❤️', '🏠', '🔑', '🎂'],
+];
+const PIC_ALL = PIC_GROUPS.flat();
+/** The easiest to name, for the twins. */
+const PIC_EASY = ['🐱', '🐶', '🐮', '🐷', '🍎', '🍌', '🚗', '🚂', '⚽', '🎈', '🐸', '🐘', '🦁', '🐟', '☀️', '⭐', '❤️', '🏠'];
+const PIC_COLS = ['r', 'b', 'y', 'g', 'p'];
+
+/**
+ * Steps. twins: pairs; colours 'pairs' each pair its own colour (colour helps) · 'one' every car one colour.
+ * bays: spaces; show 'pic' the picture · 'shadow' only its dark outline; decoys 'other' from other groups ·
+ * 'alike' from the same group as a space.
+ */
+const PIC_STEPS = [
+  { from: 1, twins: 2, colours: 'pairs' },
+  { from: 5, twins: 3, colours: 'one' },
+  { from: 10, bays: 3, show: 'pic', decoys: 2, like: 'other' },
+  { from: 16, bays: 4, show: 'pic', decoys: 3, like: 'other' },
+  { from: 23, bays: 3, show: 'shadow', decoys: 2, like: 'other' },
+  { from: 31, bays: 4, show: 'shadow', decoys: 3, like: 'alike' },
+];
+function picStep(n) { let s = 1; PIC_STEPS.forEach((x, i) => { if (n >= x.from) s = i + 1; }); return s; }
+const picGroupOf = p => PIC_GROUPS.findIndex(g => g.includes(p));
+
+/** Level n: deterministic. Same level format as Formos: bays in fill order, shapes = each car's picture. */
+function generatePicLevel(n) {
+  const step = picStep(n), S = PIC_STEPS[step - 1];
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const r = shapeRng(52711 + n * 7919 + attempt * 104729);
+    const cols = shapeShuffle(r, PIC_COLS.slice());
+    let bays, items;
+    if (S.twins) {
+      const pics = shapeShuffle(r, PIC_EASY.slice()).slice(0, S.twins);
+      const pairs = pics.map((shape, k) => ({ shape, color: S.colours === 'pairs' ? cols[k] : cols[0] }));
+      bays = pairs.flatMap(() => [{ kind: 'free' }, { kind: 'twin' }]);
+      items = pairs.flatMap(p => [p, p]);
+    } else {
+      // spaces: pictures from different groups, so each space is clearly its own thing
+      const groups = shapeShuffle(r, PIC_GROUPS.map((_, k) => k)).slice(0, S.bays);
+      const want = groups.map(g => shapeShuffle(r, PIC_GROUPS[g].slice())[0]);
+      bays = want.map(shape => ({ kind: 'shape', shape, color: null, show: S.show }));
+      items = want.map(shape => ({ shape, color: cols[Math.floor(r() * cols.length)] }));
+      const used = new Set(want);
+      for (let k = 0; k < S.decoys; k++) {
+        const pool = S.like === 'alike' ? PIC_GROUPS[picGroupOf(want[k % want.length])] : PIC_ALL.filter(p => !groups.includes(picGroupOf(p)));
+        const pick = shapeShuffle(r, pool.filter(p => !used.has(p)))[0];
+        if (!pick) break;
+        used.add(pick);
+        items.push({ shape: pick, color: cols[Math.floor(r() * cols.length)] });
+      }
+      if (items.length < S.bays + S.decoys) continue;
+    }
+    const placed = shapePlace(r, shapeShuffle(r, items.slice()));
+    if (!placed) continue;
+    placed.forEach((c, i) => { c.i = i; });
+    const lv = {
+      kind: 'pics', n, step, w: 5, h: 7, s: bays.length, c: encodeCars(placed), q: '', paced: 1,
+      bays, shapes: placed.map(c => c.shape),
+    };
+    if (shapePlay(lv).won) return lv;
+  }
+  throw new Error('pictures level ' + n + ' could not be built');
+}
+
+// ---------- drawing ----------
+const picShadows = new Map();
+/** The picture as a flat dark shadow, drawn once per size. */
+function picShadow(pic, px) {
+  const key = pic + '|' + px;
+  let c = picShadows.get(key);
+  if (c) return c;
+  c = document.createElement('canvas'); c.width = c.height = px;
+  const g = c.getContext('2d');
+  drawLettersPicture(g, pic, px / 2, px / 2, px * 0.9);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = '#3b4456'; g.fillRect(0, 0, px, px);
+  picShadows.set(key, c);
+  if (picShadows.size > 60) picShadows.delete(picShadows.keys().next().value);
+  return c;
+}
+
+/** Pictures: on a white disc in the middle of the car; in a space, the picture (faded) or its shadow. */
+const PIC_LOOK = {
+  car(ctx, pic, x, y, base) {
+    const R = base * 0.38; // a little wider than the roof: big enough for small eyes
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(25,30,45,0.35)'; ctx.lineWidth = Math.max(1, base * 0.03);
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    drawLettersPicture(ctx, pic, x, y, R * 1.7);
+  },
+  bay(ctx, bay, x, y, size) {
+    const s = size * 0.62;
+    if (bay.show === 'shadow') {
+      const px = Math.round(s * (window.devicePixelRatio || 1));
+      ctx.globalAlpha = 0.55; ctx.drawImage(picShadow(bay.shape, px), x - s / 2, y - s / 2, s, s); ctx.globalAlpha = 1;
+    } else {
+      ctx.globalAlpha = 0.5; drawLettersPicture(ctx, bay.shape, x, y, s * 0.9); ctx.globalAlpha = 1;
+    }
+  },
+};
+
+// ---------- in the app ----------
+function startPics(app, n) {
+  const lv = generatePicLevel(n);
+  const game = new ShapeGame(lv, null);
+  app.pics = game;
+  app.nextKids = shapeHooks(game, PIC_LOOK);
+  app.startGame(lv, 'pics', n);
+  game.st = app.st;
+  for (const vc of app.renderer.vis.cars) vc.pic = lv.shapes[vc.i];
+  app.refreshHud();
+}
+
+function picsTap(app, x, y) {
+  const st = app.st, g = app.pics;
+  if (!st || !g || st.status !== 'play') return;
+  const r = app.renderer;
+  r.poke();
+  if (r.pending.length) return; // one car at a time
+  const i = r.hit(x, y, k => st.cars[k].where === 'lot' && r.vis.cars[k].mode === 'lot');
+  if (i < 0) return;
+  const ev = g.tap(i);
+  if (!ev.length) return;
+  if (app.tipShown) app.hideTip(true);
+  r.play(ev);
+  app.refreshHud();
+}
+
+function picsLevels(app) {
+  app.kidsLevelScreen({ id: 'pics', title: t('picsName'), start: n => startPics(app, n) });
+}
+
+registerKidsMode('pics', {
+  homeLabel: () => t('picsName'),
+  start: (app, n) => startPics(app, n),
+  tap: picsTap,
+  score: app => (app.pics ? app.pics.score() : 1000),
+  stars: app => (app.pics ? app.pics.stars() : 3),
+  label: n => t('picsLevel', { n }),
+  showLevels: picsLevels,
+  finish: app => app.kidsWin({
+    id: 'pics', n: app.levelNum, score: app.pics.score(), stars: app.pics.stars(),
+    next: k => startPics(app, k), replay: k => startPics(app, k), levels: () => picsLevels(app),
+  }),
+  tip: 'picsTip',
+  noBoosters: true,
+  mixIcon: '<span>🐱</span>',
+  mixLabel: 'mixType_pics',
+  progLabel: 'progPics',
 });
 
 // ---- ui.js ----
@@ -7532,7 +7703,7 @@ class App {
     m.types = m.types.filter(x => known.includes(x));
     if (!m.types.length) m.types = known;
     // a game type that's new in this version starts switched on (once: a parent can still turn it off)
-    if (!m.seenTypes) m.seenTypes = known.filter(x => x !== 'read' && x !== 'shapes'); // saves from before Reading existed
+    if (!m.seenTypes) m.seenTypes = known.filter(x => x !== 'read' && x !== 'shapes' && x !== 'pics'); // saves from before Reading existed
     for (const x of known) if (!m.seenTypes.includes(x) && !m.types.includes(x)) m.types.push(x);
     m.seenTypes = known.slice();
     return m;
@@ -8277,14 +8448,12 @@ class App {
     const m = $('#modal');
     const card = m.querySelector('.card');
     card.className = 'card ' + cls;
-    // every end-of-level and "stuck" screen gets a home button in its corner: back to the main menu in one tap
-    const endScreen = /\b(win|lose)\b/.test(cls);
-    if (endScreen) buttons = buttons.filter(b => b.label !== t('home'));
-    card.innerHTML = `${endScreen ? `<button class="mHome" aria-label="${esc(t('home'))}">${svg('home')}</button>` : ''}<h3>${esc(title)}</h3><div class="mBody">${body}</div><div class="mBtns">${buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`;
+    // every end-of-level and "stuck" screen ends with a Home button: back to the main menu in one tap
+    if (/\b(win|lose)\b/.test(cls)) buttons = [...buttons.filter(b => b.label !== t('home')), { label: t('home'), fn: () => this.showHome() }];
+    card.innerHTML = `<h3>${esc(title)}</h3><div class="mBody">${body}</div><div class="mBtns">${buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`;
     card.querySelectorAll('.mBtns button').forEach(el => {
       el.onclick = () => { sfx('click'); const b = buttons[+el.dataset.i]; this.closeModal(true); if (b.fn) b.fn(); };
     });
-    if (endScreen) card.querySelector('.mHome').onclick = () => { sfx('click'); this.closeModal(true); this.showHome(); };
     m.classList.remove('hidden');
     this.modalOpen = true; this.modalClosable = closable;
     m.onclick = e => { if (e.target === m && closable) this.closeModal(true); };
