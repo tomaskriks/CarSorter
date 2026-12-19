@@ -128,7 +128,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 .lvl .stars i svg{width:13px;height:13px;fill:#dfe3e8}
 .lvl .stars i.on svg{fill:#ffc62e;stroke:#b87f00;stroke-width:1.5}
 #modal{position:absolute;inset:0;background:rgba(10,20,30,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
-.card{width:min(380px,100%);max-height:100%;overflow-y:auto;background:#fff;border-radius:26px;padding:22px 20px 20px;box-shadow:0 18px 40px rgba(0,0,0,.3);animation:pop .25s ease-out}
+.mHome{position:absolute;top:12px;left:12px;width:44px;height:44px;border:0;border-radius:50%;background:#eef2f7;color:#2b3a55;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.mHome .ico{width:24px;height:24px;stroke-width:2.2}.mHome:active{transform:scale(.92)}
+.card{position:relative;width:min(380px,100%);max-height:100%;overflow-y:auto;background:#fff;border-radius:26px;padding:22px 20px 20px;box-shadow:0 18px 40px rgba(0,0,0,.3);animation:pop .25s ease-out}
 @keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
 .card h3{margin:0 0 12px;text-align:center;font-size:26px;font-weight:900}
 .card.win h3{color:#2b9a3e}
@@ -2204,6 +2206,8 @@ const STR = {
 
     readName: 'Reading', readLevel: 'Reading {n}', mixType_read: 'Reading', progRead: 'Reading',
     readTip: 'The people hold up a word. Find the car with its picture! Longer words need longer cars.',
+    shapesName: 'Shapes', shapesLevel: 'Shapes {n}', mixType_shapes: 'Shapes', progShapes: 'Shapes',
+    shapesTip: 'Find the car that looks just the same, and park it in the glowing space!',
     // strings:mix
     paradeTitle: 'Pattern parade', paradePlay: 'Pattern parade · {n}', paradeLevel: 'Parade {n}', mixType_parade: 'Parade', progParade: 'Pattern parade',
     tip_parade: 'Keep the parade going! The next car is a secret: follow the colour pattern to pick it. Stuck? After two wrong tries the people at the front show their colour.',
@@ -2297,6 +2301,8 @@ const STR = {
 
     readName: 'Skaitymas', readLevel: 'Skaitymas {n}', mixType_read: 'Skaitymas', progRead: 'Skaitymas',
     readTip: 'Žmonės laiko žodį. Surask mašiną su jo paveikslėliu! Ilgesniems žodžiams reikia ilgesnės mašinos.',
+    shapesName: 'Formos', shapesLevel: 'Formos {n}', mixType_shapes: 'Formos', progShapes: 'Formos',
+    shapesTip: 'Rask lygiai tokią pačią mašiną ir pastatyk ją į šviečiančią vietą!',
     // strings:mix
     paradeTitle: 'Raštų paradas', paradePlay: 'Raštų paradas · {n}', paradeLevel: 'Paradas {n}', mixType_parade: 'Paradas', progParade: 'Raštų paradas',
     tip_parade: 'Tęsk paradą! Kitas automobilis – paslaptis: sek spalvų raštą ir išsirink jį. Nepavyksta? Po dviejų klaidų priekyje stovintys žmonės parodys savo spalvą.',
@@ -4275,7 +4281,7 @@ class Renderer {
     // the front of the roof shows one marker (badge, ?, or padlock); the arrow then uses the back half
     const badge = vc.hidden || vc.locked || vc.letter || vc.pic ? null : this.badgeFor(vc.color);
     const marker = variant === 'lot' && (badge || vc.hidden || vc.locked || vc.letter || vc.pic);
-    const sp = carSprite(base, vc.len, col, vc.seats, d, vc.letter && variant === 'spot' ? 'plain' : marker ? 'lotb' : variant);
+    const sp = carSprite(base, vc.len, col, vc.seats, d, (vc.letter && variant === 'spot') || (vc.pic && this.kids && this.kids.picCentre) ? 'plain' : marker ? 'lotb' : variant);
     ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(k * fx, k);
     ctx.drawImage(sp.img, -sp.ox / d, -sp.oy / d, sp.img.width / d, sp.img.height / d);
     if (vc.locked && variant === 'lot') drawChains(ctx, base, vc.len);
@@ -4303,8 +4309,8 @@ class Renderer {
     }
     const frontY = carDims(base, vc.len).L * -0.5 + 0.3 * base;
     if (vc.letter) drawCarLetter(ctx, vc.letter, x, y, ang, base, k, variant === 'lot' ? carDims(base, vc.len).L * -0.5 + 0.42 * base : 0, variant === 'lot' ? 0.62 : 0.7);
-    if (vc.pic && variant === 'lot' && this.kids && this.kids.drawPic) { // a kids mode's picture on the front of the roof, kept upright
-      const ly = carDims(base, vc.len).L * -0.5 + 0.42 * base;
+    if (vc.pic && this.kids && this.kids.drawPic && (variant === 'lot' || this.kids.picCentre)) { // a kids mode's picture, kept upright
+      const ly = this.kids.picCentre ? 0 : carDims(base, vc.len).L * -0.5 + 0.42 * base; // on the front of the roof, or in the middle
       this.kids.drawPic(this, ctx, vc.pic, x - ly * Math.sin(ang) * k, y + ly * Math.cos(ang) * k, base * k);
     }
     if (vc.hidden && variant === 'lot') {
@@ -5434,6 +5440,12 @@ function decodeAnyProgress(code) {
   const fields = progressFields();
   const now = decodeProgress(code, fields.length);
   if (now) return now;
+  // codes from v30–v36: before Shapes existed
+  const v30 = fields.length !== 9 && decodeProgress(code, 9);
+  if (v30) {
+    const byKey = { main: v30[0], endless: v30[1], free: v30[2], letters: v30[3], count: v30[4], rhythm: v30[5], parade: v30[6], read: v30[7], mix: v30[8] };
+    return fields.map(f => byKey[f.key] || 1);
+  }
   // codes from v23–v29: before Reading existed
   const v23 = fields.length !== 8 && decodeProgress(code, 8);
   if (v23) {
@@ -6871,6 +6883,343 @@ registerKidsMode('read', {
   progLabel: 'progRead',
 });
 
+// ---- shapes.js ----
+// Shapes: for the smallest players. Every car carries a big shape (circle, square, triangle, star, heart).
+// First "twins": park any car, then find the one that looks just the same and park it beside it.
+// Then "shape bays": each space shows the shape (and at first the colour) of the car that fits it.
+// The glowing space is the one to fill next. No blocking, no timer; a wrong car just goes back. Our own design.
+
+// ---------- levels ----------
+const SHAPE_KINDS = ['o', 's', 't', 'x', 'h']; // circle, square, triangle, star, heart
+const SHAPE_COLS = ['r', 'b', 'y', 'g', 'p'];
+/**
+ * Steps. twins: pairs to park side by side; match: 'col' colour alone tells them apart · 'shape' only the shape
+ * does (one colour) · 'both' colour and shape are needed. Bays steps: n spaces; outline 'col' coloured outlines
+ * and decoys in other colours · 'grey' shape only, any colour fits · 'both' coloured outlines and decoys that share
+ * a colour or a shape with a space.
+ */
+const SHAPE_STEPS = [
+  { from: 1, twins: 2, match: 'col' },
+  { from: 5, twins: 3, match: 'col' },
+  { from: 10, twins: 3, match: 'shape' },
+  { from: 15, twins: 4, match: 'both' },
+  { from: 21, bays: 3, outline: 'col', decoys: 2 },
+  { from: 29, bays: 4, outline: 'grey', decoys: 3 },
+  { from: 37, bays: 4, outline: 'both', decoys: 4 },
+  { from: 47, bays: 5, outline: 'both', decoys: 3 },
+];
+const SHAPE_W = 5, SHAPE_H = 7; // a small lot: big cars for small fingers
+
+function shapeStep(n) { let s = 1; SHAPE_STEPS.forEach((x, i) => { if (n >= x.from) s = i + 1; }); return s; }
+
+function shapeRng(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let x = a; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+}
+function shapeShuffle(r, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/** Cells a car drives through to leave the lot, ignoring other cars. */
+function shapeLine(c) {
+  const cells = carCells(c), last = cells[cells.length - 1];
+  const dx = [0, 1, 0, -1][c.dir / 2], dy = [-1, 0, 1, 0][c.dir / 2];
+  const out = [];
+  let [x, y] = last;
+  for (;;) { x += dx; y += dy; if (x < 0 || y < 0 || x >= SHAPE_W || y >= SHAPE_H) return out; out.push(y * SHAPE_W + x); }
+}
+/** Nobody blocks anybody: any car can drive out, and a wrong one comes back to its own place. */
+function shapePlace(r, items) {
+  const placed = [], occ = new Set(), lines = new Set();
+  for (const it of items) {
+    let ok = null;
+    for (let a = 0; a < 900 && !ok; a++) {
+      const c = { x: Math.floor(r() * SHAPE_W), y: Math.floor(r() * SHAPE_H), dir: [0, 2, 4, 6][Math.floor(r() * 4)], len: 2 };
+      const cells = carCells(c);
+      if (!cells.every(([x, y]) => x >= 0 && y >= 0 && x < SHAPE_W && y < SHAPE_H && !occ.has(y * SHAPE_W + x) && !lines.has(y * SHAPE_W + x))) continue;
+      const line = shapeLine(c);
+      if (line.some(q => occ.has(q))) continue;
+      ok = { c, cells, line };
+    }
+    if (!ok) return null;
+    for (const [x, y] of ok.cells) occ.add(y * SHAPE_W + x);
+    for (const q of ok.line) lines.add(q);
+    placed.push({ ...ok.c, color: it.color, shape: it.shape });
+  }
+  return placed;
+}
+
+/** The car designs of a twins level: each pair is unique; how they differ depends on the step. */
+function shapeTwins(r, S, n) {
+  const cols = shapeShuffle(r, SHAPE_COLS.slice()), kinds = shapeShuffle(r, SHAPE_KINDS.slice());
+  if (S.match === 'col') return cols.slice(0, S.twins).map((color, k) => ({ color, shape: kinds[k] }));
+  if (S.match === 'shape') { // one colour on odd levels, one shape on even ones: only the other thing tells them apart
+    return n % 2 ? kinds.slice(0, S.twins).map(shape => ({ color: cols[0], shape })) : cols.slice(0, S.twins).map(color => ({ color, shape: kinds[0] }));
+  }
+  // both: two colours × two shapes, so every pair shares its colour with one pair and its shape with another
+  return [[0, 0], [0, 1], [1, 0], [1, 1]].slice(0, S.twins).map(([a, b]) => ({ color: cols[a], shape: kinds[b] }));
+}
+
+/**
+ * Level n: deterministic. bays: [{ kind: 'free' | 'twin' | 'shape', shape, color }] in the order they're filled;
+ * shapes: the shape on each car.
+ */
+function generateShapeLevel(n) {
+  const step = shapeStep(n), S = SHAPE_STEPS[step - 1];
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const r = shapeRng(31337 + n * 7919 + attempt * 104729);
+    let bays, items;
+    if (S.twins) {
+      const pairs = shapeTwins(r, S, n);
+      bays = pairs.flatMap(() => [{ kind: 'free' }, { kind: 'twin' }]);
+      items = pairs.flatMap(p => [p, p]);
+    } else {
+      const cols = shapeShuffle(r, SHAPE_COLS.slice()), kinds = shapeShuffle(r, SHAPE_KINDS.slice());
+      const want = Array.from({ length: S.bays }, (_, k) => ({ shape: kinds[k], color: S.outline === 'both' ? cols[k % 3] : cols[k] }));
+      bays = want.map(w => ({ kind: 'shape', shape: w.shape, color: S.outline === 'grey' ? null : w.color }));
+      items = want.map(w => ({ ...w }));
+      const left = cols.slice(S.bays), spareKinds = kinds.slice(S.bays);
+      for (let k = 0; k < S.decoys; k++) {
+        const w = want[k % want.length];
+        if (S.outline === 'col') items.push({ color: left[k % Math.max(1, left.length)] || cols[(k + S.bays) % 5], shape: kinds[(k + 1) % kinds.length] });
+        else if (S.outline === 'grey') items.push({ color: cols[Math.floor(r() * 5)], shape: spareKinds[k % spareKinds.length] });
+        else { // shares the colour but not the shape, or the shape but not the colour
+          const other = SHAPE_COLS.find(c => c !== w.color && !want.some(v => v.color === c && v.shape === w.shape));
+          items.push(k % 2 ? { color: w.color, shape: kinds.find(q => q !== w.shape && !want.some(v => v.color === w.color && v.shape === q)) } : { color: other, shape: w.shape });
+        }
+      }
+    }
+    const placed = shapePlace(r, shapeShuffle(r, items.slice()));
+    if (!placed) continue;
+    placed.forEach((c, i) => { c.i = i; });
+    const lv = {
+      kind: 'shapes', n, step, w: SHAPE_W, h: SHAPE_H, s: bays.length, c: encodeCars(placed), q: '', paced: 1,
+      bays, shapes: placed.map(c => c.shape),
+    };
+    if (shapePlay(lv).won) return lv;
+  }
+  throw new Error('shapes level ' + n + ' could not be built');
+}
+
+// ---------- rules ----------
+class ShapeGame {
+  constructor(lv, st) {
+    this.lv = lv; this.st = st;
+    this.bi = 0; this.mistakes = 0; this.inBay = [];
+    this.view = { bi: 0, parked: [], doneT: null };
+  }
+  /** Does car i fit space b (given what's parked so far)? */
+  fits(i, b = this.bi) {
+    const bay = this.lv.bays[b], c = this.st.cars[i], shape = this.lv.shapes[i];
+    if (bay.kind === 'free') return true;
+    if (bay.kind === 'twin') { const o = this.inBay[b - 1]; return shape === this.lv.shapes[o] && c.color === this.st.cars[o].color; }
+    return shape === bay.shape && (!bay.color || c.color === bay.color);
+  }
+  /** A car that fits the next space, or -1 (for test players). */
+  nextCar() {
+    const c = this.st.cars.find(o => o.where === 'lot' && this.fits(o.i));
+    return c ? c.i : -1;
+  }
+  score() { return Math.max(100, 1000 - 150 * this.mistakes); }
+  stars() { return this.mistakes === 0 ? 3 : this.mistakes <= 2 ? 2 : 1; }
+  tap(i) {
+    const st = this.st, c = st.cars[i];
+    if (st.status !== 'play' || c.where !== 'lot') return [];
+    const p = exitPath(st, c);
+    if (!p.ok) return [];
+    const b = this.bi, drive = { t: 'exit', car: i, spot: b, cells: p.cells, via: 'drive', from: { x: c.x, y: c.y } };
+    if (!this.fits(i)) { this.mistakes++; return [drive, { t: 'shno', car: i, bay: b }]; }
+    c.where = 'spot'; this.inBay[b] = i; this.bi++;
+    const ev = [drive, { t: 'shpark', car: i, bay: b, twin: this.lv.bays[b].kind === 'twin' ? this.inBay[b - 1] : -1 }];
+    if (this.bi >= this.lv.bays.length) { st.status = 'won'; ev.push({ t: 'shdone' }, { t: 'win' }); }
+    return ev;
+  }
+}
+
+/** Plays a level by always taking a car that fits (a free space takes a car whose twin is still in the lot). */
+function shapePlay(lv) {
+  const st = createState(lv), g = new ShapeGame(lv, st);
+  for (let k = 0; k < 40 && st.status === 'play'; k++) {
+    const i = g.nextCar();
+    if (i < 0) break;
+    g.tap(i);
+  }
+  return { won: st.status === 'won', g };
+}
+
+// ---------- drawing ----------
+const shapeEase = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+
+/** A shape centred on (x, y), r its half-size. */
+function shapePath(ctx, k, x, y, r) {
+  ctx.beginPath();
+  if (k === 'o') ctx.arc(x, y, r, 0, Math.PI * 2);
+  else if (k === 's') rrect(ctx, x - r * 0.86, y - r * 0.86, r * 1.72, r * 1.72, r * 0.18);
+  else if (k === 't') { ctx.moveTo(x, y - r); ctx.lineTo(x + r * 1.02, y + r * 0.78); ctx.lineTo(x - r * 1.02, y + r * 0.78); ctx.closePath(); }
+  else if (k === 'x') { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.46 : r * 1.05; ctx[i ? 'lineTo' : 'moveTo'](x + rr * Math.cos(a), y + rr * Math.sin(a)); } ctx.closePath(); }
+  else { // heart
+    ctx.moveTo(x, y + r * 0.9);
+    ctx.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.7, y - r * 1.25, x, y - r * 0.45);
+    ctx.bezierCurveTo(x + r * 0.7, y - r * 1.25, x + r * 1.5, y - r * 0.1, x, y + r * 0.9);
+    ctx.closePath();
+  }
+}
+
+function shapeHooks(game) {
+  const n = game.lv.bays.length, twins = game.lv.bays[0].kind === 'free';
+  const perRow = twins ? 4 : n <= 3 ? n : Math.ceil(n / 2), rows = Math.ceil(n / perRow); // two pairs a row; spaces in one row, or two even rows
+  const H = {
+    noQueue: true,
+    picCentre: true,
+    layoutTop(r, L, W) {
+      L.spotsY = L.queueY + 8;
+      const gaps = twins ? (perRow / 2 - 1) * 0.35 : 0; // a little space between pairs
+      L.shSlot = Math.min(84, (W - 16) / (perRow + gaps));
+      L.slotW = L.shSlot;
+      L.shGaps = gaps;
+    },
+    bayHeight(r, L, cs) { L.shRowH = Math.round(1.6 * cs + 18); L.spotsH = rows * L.shRowH + 4; }, // spaces fit lot-sized cars
+    bayWidthCs(r, L) { return (L.shSlot - 12) / 0.64; },
+    bayRect(r, i) {
+      const L = r.L;
+      if (i >= n) return { x: -999, y: -999, w: 40, h: 60 };
+      const row = Math.floor(i / perRow), j = i % perRow, inRow = Math.min(perRow, n - row * perRow);
+      const g = twins ? (inRow / 2 - 1) * 0.35 : 0, x0 = (r.cssW - (inRow + g) * L.shSlot) / 2, extra = twins ? Math.floor(j / 2) * 0.35 : 0;
+      return { x: x0 + (j + extra) * L.shSlot + 3, y: L.spotsY + row * L.shRowH + 4, w: L.shSlot - 6, h: L.shRowH - 8 };
+    },
+    /** The big shape: white with a dark edge on the car's colour, upright whichever way the car faces. */
+    drawPic(r, ctx, shape, x, y, base) {
+      ctx.save();
+      shapePath(ctx, shape, x, y, base * 0.23);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      ctx.lineWidth = Math.max(1.5, base * 0.045); ctx.strokeStyle = 'rgba(20,28,45,0.75)'; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.restore();
+    },
+    drawUnder(r, ctx, now) {
+      const L = r.L, bi = game.view.bi, pulse = 0.55 + 0.45 * Math.sin(now / 220);
+      if (twins) for (let p = 0; p < n; p += 2) { // each pair sits on its own little mat, with "=" between the two spaces
+        const a = r.bayRect(p), b = r.bayRect(p + 1);
+        ctx.fillStyle = 'rgba(255,255,255,0.35)'; rrect(ctx, a.x - 3, a.y - 3, b.x + b.w - a.x + 6, a.h + 6, 12); ctx.fill();
+        const mx = (a.x + a.w + b.x) / 2, my = a.y + a.h / 2;
+        ctx.fillStyle = 'rgba(43,58,85,0.55)'; ctx.fillRect(mx - 3, my - 4, 6, 2.5); ctx.fillRect(mx - 3, my + 1.5, 6, 2.5);
+      }
+      for (let i = 0; i < n; i++) {
+        const b = r.bayRect(i), bay = game.lv.bays[i], next = i === bi && !game.view.doneT;
+        ctx.fillStyle = next ? 'rgba(255,248,225,0.95)' : 'rgba(255,255,255,0.8)'; rrect(ctx, b.x, b.y, b.w, b.h, 10); ctx.fill();
+        ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(60,85,130,0.6)';
+        rrect(ctx, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 8); ctx.stroke(); ctx.setLineDash([]);
+        if (bay.kind === 'shape' && !game.view.parked[i]) { // the shape that fits, in its colour (or grey)
+          const col = bay.color ? PALETTE[bay.color].base : '#7c8494';
+          shapePath(ctx, bay.shape, b.x + b.w / 2, b.y + b.h / 2, Math.min(b.w, b.h) * 0.26);
+          ctx.fillStyle = bay.color ? col + '33' : 'rgba(124,132,148,0.15)'; ctx.fill();
+          ctx.lineWidth = 3; ctx.setLineDash([5, 4]); ctx.strokeStyle = col; ctx.stroke(); ctx.setLineDash([]);
+        }
+        if (next) { ctx.lineWidth = 4; ctx.strokeStyle = `rgba(255,150,30,${pulse})`; rrect(ctx, b.x + 1, b.y + 1, b.w - 2, b.h - 2, 10); ctx.stroke(); }
+      }
+    },
+    drawOver(r, ctx, now) {
+      if (game.view.doneT == null) return;
+      const k = (now - game.view.doneT) / 1400; // sparkles over the full row
+      if (k < 0 || k > 1) return;
+      for (let i = 0; i < n; i++) {
+        const b = r.bayRect(i), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+        for (let j = 0; j < 5; j++) {
+          const a = j * 1.3 + i + k * 3, d = b.w * (0.4 + 0.5 * k);
+          ctx.fillStyle = ['#ffd23a', '#ff7aa8', '#5ad1ff', '#8be06e', '#c38bff'][j];
+          ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.7, Math.max(0.5, 4 * (1 - k)), 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    },
+    event(r, e, vc) {
+      const L = r.L;
+      const hop = (c, delay) => setTimeout(() => {
+        if (c.mode !== 'spot') return;
+        const off = { x: 0, y: 0 }; c.rattle = off;
+        r.anim(0.7, p => { off.y = -Math.abs(Math.sin(p * Math.PI * 2)) * (1 - p * 0.4) * L.spotCs * 0.3; }, () => { if (c.rattle === off) c.rattle = null; });
+      }, delay);
+      switch (e.t) {
+        case 'shpark': { // it fits: a happy hop (both twins hop together)
+          game.view.parked[e.bay] = true; game.view.bi = e.bay + 1;
+          sfx(e.twin >= 0 ? 'full' : 'pop'); if (e.twin >= 0) vibrate([15, 30, 15]);
+          hop(vc, 0);
+          if (e.twin >= 0) hop(r.vis.cars[e.twin], 120);
+          return 0.5;
+        }
+        case 'shdone': {
+          game.view.doneT = r.now;
+          r.vis.cars.forEach((c, k) => hop(c, 300 + k * 90));
+          return 1.4;
+        }
+        case 'shno': { // not this one: it shakes its head in the space and goes back to its place
+          sfx('refuse'); vibrate(15);
+          const off = { x: 0, y: 0 }; vc.rattle = off;
+          r.anim(0.6, p => { off.x = Math.sin(p * Math.PI * 8) * (1 - p) * 0.12 * L.spotCs; }, () => {
+            if (vc.rattle === off) vc.rattle = null;
+            const s0 = r.spotPose(vc, e.bay), tg = r.lotPose(vc);
+            vc.mode = 'fly'; vc.fx = s0.x; vc.fy = s0.y; vc.fang = 0; vc.fk = 1; vc.lifted = 0;
+            r.anim(0.55, p => {
+              const q = shapeEase(p);
+              vc.fx = s0.x + (tg.x - s0.x) * q; vc.fy = s0.y + (tg.y - s0.y) * q - Math.sin(Math.PI * q) * L.cs * 0.8;
+              vc.fang = tg.ang * q; vc.lifted = Math.sin(Math.PI * q);
+            }, () => { vc.mode = 'lot'; vc.lifted = 0; });
+          });
+          return 1.2;
+        }
+      }
+      return 0;
+    },
+  };
+  return H;
+}
+
+// ---------- in the app ----------
+function startShapes(app, n) {
+  const lv = generateShapeLevel(n);
+  const game = new ShapeGame(lv, null);
+  app.shapes = game;
+  app.nextKids = shapeHooks(game);
+  app.startGame(lv, 'shapes', n);
+  game.st = app.st;
+  for (const vc of app.renderer.vis.cars) vc.pic = lv.shapes[vc.i];
+  app.refreshHud();
+}
+
+function shapesTap(app, x, y) {
+  const st = app.st, g = app.shapes;
+  if (!st || !g || st.status !== 'play') return;
+  const r = app.renderer;
+  r.poke();
+  if (r.pending.length) return; // one car at a time
+  const i = r.hit(x, y, k => st.cars[k].where === 'lot' && r.vis.cars[k].mode === 'lot');
+  if (i < 0) return;
+  const ev = g.tap(i);
+  if (!ev.length) return;
+  if (app.tipShown) app.hideTip(true);
+  r.play(ev);
+  app.refreshHud();
+}
+
+function shapesLevels(app) {
+  app.kidsLevelScreen({ id: 'shapes', title: t('shapesName'), start: n => startShapes(app, n) });
+}
+
+registerKidsMode('shapes', {
+  homeLabel: () => t('shapesName'),
+  start: (app, n) => startShapes(app, n),
+  tap: shapesTap,
+  score: app => (app.shapes ? app.shapes.score() : 1000),
+  stars: app => (app.shapes ? app.shapes.stars() : 3),
+  label: n => t('shapesLevel', { n }),
+  showLevels: shapesLevels,
+  finish: app => app.kidsWin({
+    id: 'shapes', n: app.levelNum, score: app.shapes.score(), stars: app.shapes.stars(),
+    next: k => startShapes(app, k), replay: k => startShapes(app, k), levels: () => shapesLevels(app),
+  }),
+  tip: 'shapesTip',
+  noBoosters: true,
+  mixIcon: '<b style="color:#ee4a3f">●</b><b style="color:#2f78ea">▲</b>',
+  mixLabel: 'mixType_shapes',
+  progLabel: 'progShapes',
+});
+
 // ---- ui.js ----
 // Screens, dialogs, boosters, scoring and the game controller.
 
@@ -6906,6 +7255,7 @@ const ICON = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
+  home: '<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v9.5h4.5v-5.5h3v5.5H18V10"/>',
   gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
 };
 /** Fit a picture into a square of `size` px (transparent edges) and return it as a PNG data URL. */
@@ -7182,7 +7532,7 @@ class App {
     m.types = m.types.filter(x => known.includes(x));
     if (!m.types.length) m.types = known;
     // a game type that's new in this version starts switched on (once: a parent can still turn it off)
-    if (!m.seenTypes) m.seenTypes = known.filter(x => x !== 'read'); // saves from before Reading existed
+    if (!m.seenTypes) m.seenTypes = known.filter(x => x !== 'read' && x !== 'shapes'); // saves from before Reading existed
     for (const x of known) if (!m.seenTypes.includes(x) && !m.types.includes(x)) m.types.push(x);
     m.seenTypes = known.slice();
     return m;
@@ -7927,10 +8277,14 @@ class App {
     const m = $('#modal');
     const card = m.querySelector('.card');
     card.className = 'card ' + cls;
-    card.innerHTML = `<h3>${esc(title)}</h3><div class="mBody">${body}</div><div class="mBtns">${buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`;
+    // every end-of-level and "stuck" screen gets a home button in its corner: back to the main menu in one tap
+    const endScreen = /\b(win|lose)\b/.test(cls);
+    if (endScreen) buttons = buttons.filter(b => b.label !== t('home'));
+    card.innerHTML = `${endScreen ? `<button class="mHome" aria-label="${esc(t('home'))}">${svg('home')}</button>` : ''}<h3>${esc(title)}</h3><div class="mBody">${body}</div><div class="mBtns">${buttons.map((b, i) => `<button class="btn ${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`;
     card.querySelectorAll('.mBtns button').forEach(el => {
       el.onclick = () => { sfx('click'); const b = buttons[+el.dataset.i]; this.closeModal(true); if (b.fn) b.fn(); };
     });
+    if (endScreen) card.querySelector('.mHome').onclick = () => { sfx('click'); this.closeModal(true); this.showHome(); };
     m.classList.remove('hidden');
     this.modalOpen = true; this.modalClosable = closable;
     m.onclick = e => { if (e.target === m && closable) this.closeModal(true); };
