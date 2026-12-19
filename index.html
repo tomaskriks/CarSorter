@@ -28,7 +28,13 @@ button{font:inherit;color:inherit;cursor:pointer}
 .rbProg.nudge{animation:rbNudge .3s}
 @keyframes rbNudge{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .rbSlot{width:40px;height:44px;border-radius:9px;border:2px dashed #b3bac6;background:#f6f7f9;font:900 22px system-ui,sans-serif;color:#22304a;padding:0}
-.rbCard{border:2px solid #378ADD;background:#e6f1fb}.rbCard.act{border-color:#639922;background:#eaf3de;font-size:20px}.rbCard.turn{border-color:#F28C28;background:#fcebd9}.rbCard.rep{border-color:#7F77DD;background:#eeedfe;font-size:17px}
+.rbCard{border:2px solid #378ADD;background:#e6f1fb}.rbCard.act{border-color:#639922;background:#eaf3de;font-size:20px}.rbCard.abs{border-color:#1d9e75;background:#e1f5ee;color:#0f6e56}
+.rbLoop{position:relative;display:inline-flex;gap:3px;padding:3px;margin:-3px 0;border-radius:12px;background:#eeedfe;box-shadow:0 0 0 2px #7F77DD}
+.rbLoop.now{box-shadow:0 0 0 3px #534AB7}
+.rbSlot.loopBody{border-color:#7F77DD}.rbSlot.loopBody:not(.rbCard){border-style:dashed;background:#fff}
+.rbCount{position:absolute;top:-11px;right:-6px;font:900 12px system-ui,sans-serif;color:#fff;background:#534AB7;border-radius:8px;padding:0 5px;font-style:normal}
+.rbCount:empty{display:none}
+.rbRep{display:flex;flex-direction:column;align-items:center;line-height:.9;font-size:15px}.rbRep b{font-size:17px}.rbCard.turn{border-color:#F28C28;background:#fcebd9}.rbCard.rep{border-color:#7F77DD;background:#eeedfe;font-size:17px}
 .rbSlot.rbCard{border-style:solid}.rbSlot.now{box-shadow:0 0 0 3px #f2c230;transform:scale(1.08)}.rbSlot.bad{border-color:#E24B4A;background:#fcebeb;box-shadow:0 0 0 3px rgba(226,75,74,.35)}
 .rbRow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
 .rbTray{width:46px;height:48px;border-radius:12px;font:900 26px system-ui,sans-serif;color:#22304a;padding:0}
@@ -40,7 +46,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .rbSlot svg{width:22px;height:22px}
 .rbCard.act svg{width:34px;height:34px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.3))}.rbSlot.act svg{width:30px;height:30px}
 .rbSlot.sel{box-shadow:0 0 0 3px #2f78ea;transform:translateY(-3px)}
-.rbSlot.insBefore{box-shadow:-6px 0 0 -2px #2f78ea}
+.rbSlot.insSlot{border:2.5px dashed #2f78ea;background:#e8f0fe;animation:rbPulse 1.1s infinite}
 .rbPop{position:absolute;display:flex;gap:6px;padding:5px;border-radius:14px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.22);z-index:5}
 .rbPop button{width:44px;height:40px;border-radius:10px;border:2px solid #b3bac6;background:#f6f7f9;font-size:20px;padding:0}
 .rbPop button:disabled{opacity:.35}
@@ -2235,7 +2241,7 @@ const STR = {
     picsName: 'Pictures', picsLevel: 'Pictures {n}', mixType_pics: 'Pictures', progPics: 'Pictures',
     picsTip: 'Find the car with the same picture, and park it in the glowing space!',
     robotName: 'Robot car', robotLevel: 'Robot car {n}', mixType_robot: 'Robot car', progRobot: 'Robot car',
-    robotTip: 'Program the robot car! Lay out cards, press ▶, and get it out through the gate to its people.', robotBug: 'One thing is wrong: fix it with one change!', robotBugTry: 'Now press ▶ to try it (or ↺ to start over)', robotDel: 'Delete the card', robotIns: 'Put a card in before this one', robotReset: 'Start over', robotPlay: 'Go',
+    robotTip: 'Program the robot car! Lay out cards, press ▶, and get it out through the gate to its people.', robotTipTurns: 'New cards: drive forward, and turn left or right on the spot (the way the car faces).', robotTipLoop: 'A repeat card does the card after it 3 or 4 times.', robotControls: 'Driving', robotCtl_auto: 'Auto', robotCtl_abs: 'Arrows', robotCtl_rel: 'Forward & turns', robotTipPick: 'Someone is waiting! Drive to their square and pick them up with the 🙋 card.', robotTipHouse: 'Take the passenger home: drive to their house and let them out with the 👋 card.', robotTipBug: 'This program has a bug. Press ▶ to watch it, then fix it with one change.', robotTipStop: 'A stop sign! Stop there with the STOP card before driving on.', robotBug: 'One thing is wrong: fix it with one change!', robotBugTry: 'Now press ▶ to try it (or ↺ to start over)', robotDel: 'Delete the card', robotIns: 'Put a card in before this one', robotReset: 'Start over', robotPlay: 'Go',
     // strings:mix
     paradeTitle: 'Pattern parade', paradePlay: 'Pattern parade · {n}', paradeLevel: 'Parade {n}', mixType_parade: 'Parade', progParade: 'Pattern parade',
     tip_parade: 'Keep the parade going! The next car is a secret: follow the colour pattern to pick it. Stuck? After two wrong tries the people at the front show their colour.',
@@ -2334,7 +2340,7 @@ const STR = {
     picsName: 'Paveikslėliai', picsLevel: 'Paveikslėliai {n}', mixType_pics: 'Paveikslėliai', progPics: 'Paveikslėliai',
     picsTip: 'Rask mašiną su tokiu pačiu paveikslėliu ir pastatyk ją į šviečiančią vietą!',
     robotName: 'Robotukas', robotLevel: 'Robotukas {n}', mixType_robot: 'Robotukas', progRobot: 'Robotukas',
-    robotTip: 'Užprogramuok robotuką! Sudėk korteles, spausk ▶ ir išvesk jį pro vartus pas jo žmones.', robotBug: 'Viena vieta klaidinga: pataisyk vienu pakeitimu!', robotBugTry: 'Dabar spausk ▶ ir išbandyk (arba ↺ iš naujo)', robotDel: 'Ištrinti kortelę', robotIns: 'Įdėti kortelę prieš šią', robotReset: 'Iš naujo', robotPlay: 'Važiuok',
+    robotTip: 'Užprogramuok robotuką! Sudėk korteles, spausk ▶ ir išvesk jį pro vartus pas jo žmones.', robotTipTurns: 'Naujos kortelės: važiuok pirmyn ir pasisuk į kairę ar dešinę vietoje (kaip žiūri mašina).', robotTipLoop: 'Kartojimo kortelė padaro po jos esančią kortelę 3 ar 4 kartus.', robotControls: 'Vairavimas', robotCtl_auto: 'Auto', robotCtl_abs: 'Rodyklės', robotCtl_rel: 'Pirmyn ir posūkiai', robotTipPick: 'Kažkas laukia! Nuvažiuok į jo langelį ir paimk jį su 🙋 kortele.', robotTipHouse: 'Nuvežk keleivį namo: nuvažiuok prie jo namo ir išleisk su 👋 kortele.', robotTipBug: 'Šioje programoje yra klaida. Spausk ▶ ir pažiūrėk, tada pataisyk vienu pakeitimu.', robotTipStop: 'Stop ženklas! Sustok ten su STOP kortele ir tik tada važiuok toliau.', robotBug: 'Viena vieta klaidinga: pataisyk vienu pakeitimu!', robotBugTry: 'Dabar spausk ▶ ir išbandyk (arba ↺ iš naujo)', robotDel: 'Ištrinti kortelę', robotIns: 'Įdėti kortelę prieš šią', robotReset: 'Iš naujo', robotPlay: 'Važiuok',
     // strings:mix
     paradeTitle: 'Raštų paradas', paradePlay: 'Raštų paradas · {n}', paradeLevel: 'Paradas {n}', mixType_parade: 'Paradas', progParade: 'Raštų paradas',
     tip_parade: 'Tęsk paradą! Kitas automobilis – paslaptis: sek spalvų raštą ir išsirink jį. Nepavyksta? Po dviejų klaidų priekyje stovintys žmonės parodys savo spalvą.',
@@ -7432,22 +7438,27 @@ registerKidsMode('pics', {
 
 // ---------- rules ----------
 const RB_DX = [0, 1, 0, -1], RB_DY = [-1, 0, 1, 0]; // facing 0 up, 1 right, 2 down, 3 left
+/** Arrows on the screen: move one square that way (the car turns to face it by itself). */
+const RB_ABS = ['gU', 'gR', 'gD', 'gL'];
+/** Robot moves: forward one square, turn left / right where it stands. */
 const RB_MOVES = ['F', 'L', 'R'];
-const RB_REPEATS = ['x2', 'x3'];
-/** Cards a repeat card can repeat (picking up and dropping off happen once). */
-const RB_REPEATABLE = ['F', 'L', 'R', 'W'];
+/** Repeat cards: go in front of the card they repeat. */
+const RB_REPEATS = ['x3', 'x4']; // ×2 would save nothing: the repeat card takes a space itself
+/** Cards a repeat card can repeat (stopping, picking up and dropping off happen once). */
+const RB_REPEATABLE = [...RB_ABS, ...RB_MOVES];
 
 /**
- * The beats a program makes: each card one beat, a repeat card doing the card before it again (1 or 2 more times).
- * W waits a beat, P picks up the passenger on this square, D drops off a passenger at their house.
+ * The beats a program makes, one card a beat. A repeat card makes the card after it happen 3 or 4 times
+ * (loop: the repeat card's place, it / of: which time this is). A repeat card before anything else does nothing.
  */
 function robotExpand(prog) {
   const out = [];
-  let prev = null;
+  let rep = null;
   prog.forEach((c, k) => {
-    if (RB_REPEATS.includes(c)) { if (prev) for (let j = 1; j < +c[1]; j++) out.push({ m: prev, card: k }); return; }
-    out.push({ m: c, card: k });
-    prev = RB_REPEATABLE.includes(c) ? c : null;
+    if (RB_REPEATS.includes(c)) { rep = { loop: k, of: +c[1] }; return; }
+    if (rep && RB_REPEATABLE.includes(c)) for (let it = 1; it <= rep.of; it++) out.push({ m: c, card: k, loop: rep.loop, it, of: rep.of });
+    else out.push({ m: c, card: k });
+    rep = null;
   });
   return out;
 }
@@ -7460,83 +7471,83 @@ function robotBlocked(lv) {
   for (const c of lv.obst) for (const [x, y] of robotObstCells(c)) s.add(y * lv.w + x);
   return s;
 }
-/** Where the moving car is at beat t: one square a beat, back and forth along its lane. */
-function robotMoverAt(lv, t) {
-  const p = lv.mover.path, n = p.length, P = 2 * (n - 1), k = t % P;
-  return p[k < n ? k : P - k];
-}
 /** All passengers done: picked up, and the ones with a house dropped off there. */
 const robotAllDone = (lv, picked, dropped) => lv.people.every((q, i) => (picked >> i) & 1 && (!q.dest || (dropped >> i) & 1));
+const robotIsStop = (lv, x, y) => (lv.stops || []).some(q => q.x === x && q.y === y);
 
 /**
- * Runs a program. Returns { steps: [{ x, y, d, card, m, t, pick, drop }], result, card }. result: 'exit' out through
- * the gate · 'car' / 'curb' bumped · 'mover' hit the moving car · 'nobody' picked up where nobody waits ·
- * 'nohouse' dropped off where nobody lives · 'forgot' left with a passenger not yet done · 'short' stopped before
- * the gate. card: the card that did it.
+ * One beat. s = { x, y, d, picked, dropped, stopped }. Returns { s, pick?, drop?, exit? } or { fail } where fail is
+ * 'car' / 'curb' (bumped) · 'nostop' (drove on from a stop sign without stopping) · 'nobody' (picked up where nobody
+ * waits) · 'nohouse' (dropped off where nobody lives) · 'forgot' (left with a passenger not done).
+ */
+function robotBeat(lv, blocked, s, m) {
+  let { x, y, d, picked, dropped, stopped } = s;
+  const out = {};
+  if (m === 'L') d = (d + 3) % 4;
+  else if (m === 'R') d = (d + 1) % 4;
+  else if (m === 'W') { if (robotIsStop(lv, x, y)) stopped = true; }
+  else if (m === 'P') {
+    const i = lv.people.findIndex((q, k) => q.x === x && q.y === y && !((picked >> k) & 1));
+    if (i < 0) return { fail: 'nobody' };
+    picked |= 1 << i; out.pick = i;
+  } else if (m === 'D') {
+    const i = lv.people.findIndex((q, k) => q.dest && q.dest.x === x && q.dest.y === y && (picked >> k) & 1 && !((dropped >> k) & 1));
+    if (i < 0) return { fail: 'nohouse' };
+    dropped |= 1 << i; out.drop = i;
+  } else { // F, or an arrow: face that way first
+    if (RB_ABS.includes(m)) d = RB_ABS.indexOf(m);
+    if (robotIsStop(lv, x, y) && !stopped) return { fail: 'nostop' };
+    const nx = x + RB_DX[d], ny = y + RB_DY[d];
+    if (nx < 0 || ny < 0 || nx >= lv.w || ny >= lv.h) {
+      if (!(x === lv.gate.x && y === lv.gate.y && d === lv.gate.d)) return { fail: 'curb' };
+      if (!robotAllDone(lv, picked, dropped)) return { fail: 'forgot' };
+      out.exit = true;
+    } else if (blocked.has(ny * lv.w + nx)) return { fail: 'car' };
+    x = nx; y = ny; stopped = false;
+  }
+  out.s = { x, y, d, picked, dropped, stopped };
+  return out;
+}
+
+/**
+ * Runs a program. Returns { steps: [{ x, y, d, card, m, loop, it, of, pick, drop }], result, card }: result 'exit'
+ * (out through the gate), a fail from robotBeat, or 'short' (stopped before the gate); card: the card it happened on.
  */
 function robotRun(lv, prog) {
   const blocked = robotBlocked(lv), steps = [];
-  let { x, y, d } = lv.start, picked = 0, dropped = 0, t = 0;
+  let s = { ...lv.start, picked: 0, dropped: 0, stopped: false };
   for (const mv of robotExpand(prog)) {
-    const ox = x, oy = y, st = { card: mv.card, m: mv.m };
-    if (mv.m === 'L') d = (d + 3) % 4;
-    else if (mv.m === 'R') d = (d + 1) % 4;
-    else if (mv.m === 'P') {
-      const i = lv.people.findIndex((q, k) => q.x === x && q.y === y && !((picked >> k) & 1));
-      if (i < 0) return { steps, result: 'nobody', card: mv.card };
-      picked |= 1 << i; st.pick = i;
-    } else if (mv.m === 'D') {
-      const i = lv.people.findIndex((q, k) => q.dest && q.dest.x === x && q.dest.y === y && (picked >> k) & 1 && !((dropped >> k) & 1));
-      if (i < 0) return { steps, result: 'nohouse', card: mv.card };
-      dropped |= 1 << i; st.drop = i;
-    } else if (mv.m === 'F') {
-      const nx = x + RB_DX[d], ny = y + RB_DY[d];
-      if (nx < 0 || ny < 0 || nx >= lv.w || ny >= lv.h) {
-        if (x === lv.gate.x && y === lv.gate.y && d === lv.gate.d) {
-          if (!robotAllDone(lv, picked, dropped)) return { steps, result: 'forgot', card: mv.card };
-          steps.push({ ...st, x: nx, y: ny, d, t: t + 1 }); return { steps, result: 'exit', card: mv.card };
-        }
-        return { steps, result: 'curb', card: mv.card };
-      }
-      if (blocked.has(ny * lv.w + nx)) return { steps, result: 'car', card: mv.card };
-      x = nx; y = ny;
-    }
-    t++;
-    if (lv.mover) { // the moving car takes its step too: meeting it, or swapping squares with it, is a crash
-      const a = robotMoverAt(lv, t - 1), b = robotMoverAt(lv, t);
-      if ((b.x === x && b.y === y) || (a.x === x && a.y === y && b.x === ox && b.y === oy)) { steps.push({ ...st, x, y, d, t, crash: true }); return { steps, result: 'mover', card: mv.card }; }
-    }
-    steps.push({ ...st, x, y, d, t });
+    const r = robotBeat(lv, blocked, s, mv.m);
+    if (r.fail) return { steps, result: r.fail, card: mv.card };
+    s = r.s;
+    steps.push({ ...s, ...mv, pick: r.pick, drop: r.drop });
+    if (r.exit) return { steps, result: 'exit', card: mv.card };
   }
   return { steps, result: 'short', card: prog.length - 1 };
 }
 
-/**
- * The shortest program (fewest cards) out through the gate with every passenger done, or null.
- * The level's own cards are used (repeat cards only if it has them).
- */
+/** The shortest program (fewest cards) out through the gate with everyone done, using the level's cards; or null. */
 function robotSolve(lv) {
-  const cards = lv.cards || ['F', 'L', 'R'], rep = cards.includes('x2');
-  const P = lv.mover ? 2 * (lv.mover.path.length - 1) : 1;
-  const enc = s => [s.x, s.y, s.d, s.picked, s.dropped, s.t % P].join(',');
-  const s0 = { ...lv.start, picked: 0, dropped: 0, t: 0 };
+  const cards = lv.cards, rep = cards.includes('x3'), blocked = robotBlocked(lv);
+  const enc = s => [s.x, s.y, s.d, s.picked, s.dropped, s.stopped ? 1 : 0].join(',');
+  const s0 = { ...lv.start, picked: 0, dropped: 0, stopped: false };
   const dist = new Map([[enc(s0), 0]]), prev = new Map(), buckets = [[s0]]; // card counts are small whole numbers
-  const blocked = robotBlocked(lv);
+  // a card once, or (with repeat cards) 3 or 4 times with the repeat card in front
+  const runs = c => [[c], ...(rep && RB_REPEATABLE.includes(c) ? [3, 4].map(k => ['x' + k, c]) : [])];
   let best = null;
-  // a run of 1–3 of the same card costs 1 card, or 2 with a repeat card
-  const runs = c => [[c], ...(cards.includes(c) && RB_REPEATABLE.includes(c) ? [2, 3].map(k => (rep ? [c, 'x' + k] : Array(k).fill(c))) : [])];
-  const tryProg = (s, prog) => robotBeats(lv, s, prog, blocked);
   for (let c = 0; c < buckets.length; c++) for (const s of buckets[c] || []) {
     if (c > dist.get(enc(s))) continue;
     if (best && c >= best.cost) break;
     for (const card of cards) {
       if (RB_REPEATS.includes(card)) continue;
       for (const prog of runs(card)) {
-        const r = tryProg(s, prog);
-        if (!r) continue;
-        if (r.exit) { if (!best || c + prog.length < best.cost) best = { cost: c + prog.length, from: enc(s), prog }; continue; }
-        const k = enc(r.s), c2 = c + prog.length;
-        if (c2 < (dist.get(k) ?? Infinity) && c2 <= 24) { dist.set(k, c2); prev.set(k, { from: enc(s), prog }); (buckets[c2] = buckets[c2] || []).push(r.s); }
+        let t = s, ok = true, exit = false;
+        for (const mv of robotExpand(prog)) { const r = robotBeat(lv, blocked, t, mv.m); if (r.fail || exit) { ok = false; break; } t = r.s; exit = !!r.exit; }
+        if (!ok) continue;
+        const c2 = c + prog.length;
+        if (exit) { if (!best || c2 < best.cost) best = { cost: c2, from: enc(s), prog }; continue; }
+        const k = enc(t);
+        if (c2 < (dist.get(k) ?? Infinity) && c2 <= 24) { dist.set(k, c2); prev.set(k, { from: enc(s), prog }); (buckets[c2] = buckets[c2] || []).push(t); }
       }
     }
   }
@@ -7545,47 +7556,28 @@ function robotSolve(lv) {
   for (let k = best.from; prev.has(k); k = prev.get(k).from) prog.unshift(...prev.get(k).prog);
   return { cost: best.cost, prog };
 }
-/** Plays a few beats from state s; returns { s } (the new state), { exit: true }, or null if it goes wrong. */
-function robotBeats(lv, s, prog, blocked) {
-  let { x, y, d, picked, dropped, t } = s;
-  const moves = robotExpand(prog);
-  for (let j = 0; j < moves.length; j++) {
-    const mv = moves[j], ox = x, oy = y;
-    if (mv.m === 'L') d = (d + 3) % 4;
-    else if (mv.m === 'R') d = (d + 1) % 4;
-    else if (mv.m === 'P') { const i = lv.people.findIndex((q, k) => q.x === x && q.y === y && !((picked >> k) & 1)); if (i < 0) return null; picked |= 1 << i; }
-    else if (mv.m === 'D') { const i = lv.people.findIndex((q, k) => q.dest && q.dest.x === x && q.dest.y === y && (picked >> k) & 1 && !((dropped >> k) & 1)); if (i < 0) return null; dropped |= 1 << i; }
-    else if (mv.m === 'F') {
-      const nx = x + RB_DX[d], ny = y + RB_DY[d];
-      if (nx < 0 || ny < 0 || nx >= lv.w || ny >= lv.h) return x === lv.gate.x && y === lv.gate.y && d === lv.gate.d && robotAllDone(lv, picked, dropped) && j === moves.length - 1 ? { exit: true } : null;
-      if (blocked.has(ny * lv.w + nx)) return null;
-      x = nx; y = ny;
-    }
-    t++;
-    if (lv.mover) { const a = robotMoverAt(lv, t - 1), b = robotMoverAt(lv, t); if ((b.x === x && b.y === y) || (a.x === x && a.y === y && b.x === ox && b.y === oy)) return null; }
-  }
-  return { s: { x, y, d, picked, dropped, t } };
-}
 
 // ---------- levels ----------
 /**
- * Steps. obst: parked cars; cost: cards in the shortest program; slack: free card spaces beyond it.
- * up: start at the bottom facing up, gate in the top edge. repeat: repeat cards (and needed: the row only fits a
- * program that uses them). pick: passengers waiting on squares. house: one of them rides to their house.
- * mover: a car driving back and forth (wait cards). debug: a ready-made program with one bug (a wrong card, an extra
- * card or a missing one). turns: how many turn cards the best program has (only straight on at the very start).
+ * Steps. abs: the four screen arrows (else forward / turn left / turn right). obst: parked cars; cost: cards in the
+ * shortest program; slack: free card spaces beyond it; dist: how far the start is from the gate; turns: changes of
+ * direction in the shortest program. up: start at the bottom part, gate in the top edge. repeat: repeat cards (and
+ * the row only fits a program that uses them). pick: passengers waiting on squares; house: one rides to their house.
+ * stops: stop signs on the way (stop there with the STOP card). debug: a ready-made program with one bug.
  */
 const ROBOT_STEPS = [
-  { from: 1, w: 5, h: 5, obst: [2, 3], cost: [4, 6], slack: 3, up: true, turns: [0, 0] },
-  { from: 3, w: 5, h: 5, obst: [2, 4], cost: [6, 9], slack: 3, up: true, turns: [1, 2] },
-  { from: 6, w: 5, h: 6, obst: [4, 6], cost: [7, 10], slack: 2, up: true, turns: [2, 9] },
-  { from: 13, w: 6, h: 7, obst: [5, 8], cost: [7, 12], slack: 2 },
-  { from: 19, w: 6, h: 7, obst: [3, 6], cost: [8, 13], slack: 2, pick: 1 },
-  { from: 25, w: 6, h: 8, obst: [3, 6], cost: [6, 10], slack: 1, repeat: true },
-  { from: 31, w: 6, h: 7, obst: [2, 5], cost: [7, 12], slack: 2, mover: true },
-  { from: 39, w: 6, h: 7, obst: [2, 5], cost: [9, 14], slack: 2, pick: 1, house: true },
-  { from: 47, w: 6, h: 7, obst: [5, 8], cost: [7, 11], debug: true, pick: 1 },
-  { from: 55, w: 7, h: 8, obst: [3, 6], cost: [8, 13], slack: 1, repeat: true, alt: true },
+  { from: 1, w: 4, h: 4, obst: [1, 2], cost: [2, 3], slack: 2, up: true, abs: true, turns: [0, 0], dist: [2, 3] },
+  { from: 3, w: 4, h: 4, obst: [1, 3], cost: [3, 5], slack: 2, up: true, abs: true, turns: [1, 2], dist: [2, 4] },
+  { from: 9, w: 5, h: 5, obst: [2, 4], cost: [4, 7], slack: 2, abs: true, turns: [2, 3] },
+  { from: 13, w: 5, h: 5, obst: [1, 3], cost: [4, 8], slack: 2, abs: true, pick: 1 },
+  { from: 19, w: 5, h: 5, obst: [1, 3], cost: [4, 8], slack: 2, abs: true, stops: 1 },
+  { from: 25, w: 4, h: 4, obst: [1, 3], cost: [3, 6], slack: 2, faceUp: true, turns: [1, 2], dist: [2, 4] },
+  { from: 31, w: 5, h: 5, obst: [2, 4], cost: [5, 8], slack: 2, turns: [1, 3] },
+  { from: 37, w: 5, h: 6, obst: [2, 4], cost: [6, 9], slack: 2, pick: 1 },
+  { from: 43, w: 6, h: 7, obst: [2, 4], cost: [5, 8], slack: 1, repeat: true },
+  { from: 51, w: 6, h: 6, obst: [1, 3], cost: [7, 14], slack: 2, pick: 1, house: true },
+  { from: 57, w: 5, h: 6, obst: [3, 5], cost: [6, 9], debug: true, pick: 1 },
+  { from: 65, w: 6, h: 7, obst: [3, 5], cost: [7, 11], slack: 1, alt: true },
 ];
 function robotStep(n) { let s = 1; ROBOT_STEPS.forEach((x, i) => { if (n >= x.from) s = i + 1; }); return s; }
 
@@ -7604,25 +7596,40 @@ function robotGate(r, w, h, up) {
   if (side === 2) return { x: Math.floor(r() * w), y: h - 1, d: 2 };
   return { x: 0, y: Math.floor(r() * h), d: 3 };
 }
+/** Changes of direction in a program: turn cards, or a different arrow from the one before. */
+function robotTurns(prog) {
+  let k = 0, last = null;
+  for (const c of prog) {
+    if (c === 'L' || c === 'R') k++;
+    if (RB_ABS.includes(c)) { if (last && c !== last) k++; last = c; }
+  }
+  return k;
+}
 
-/** Level n: deterministic. */
-function generateRobotLevel(n) {
-  const step = robotStep(n), S0 = ROBOT_STEPS[step - 1];
-  // the last step takes turns: loops with passengers, a moving car with a house, then a bug to find
-  const S = !S0.alt ? S0 : n % 3 === 0 ? { ...S0, repeat: true, pick: 1, slack: 1 } : n % 3 === 1 ? { ...S0, repeat: false, mover: true, pick: 1, obst: [2, 5], cost: [8, 15], slack: 2 } : { ...S0, debug: true, mover: true, cost: [8, 13] };
+/**
+ * Level n: deterministic. controls: 'auto' (the plan: arrows first, forward and turns later), or 'abs' / 'rel' to
+ * play every level with the screen arrows, or with forward and turns. The level is built and solved with the cards
+ * it is played with, so it can always be won; programs with forward and turns run a few cards longer.
+ */
+function generateRobotLevel(n, controls = 'auto') {
+  const step = robotStep(n), S1 = ROBOT_STEPS[step - 1];
+  const abs = controls === 'abs' ? true : controls === 'rel' ? false : !!S1.abs;
+  const S0 = abs === !!S1.abs ? S1 : { ...S1, abs, faceUp: S1.faceUp || abs, cost: abs ? [Math.max(2, S1.cost[0] - 2), S1.cost[1]] : [S1.cost[0], S1.cost[1] + 3] };
+  // the last step takes turns: loops with a passenger, a stop sign with a passenger, then a bug to find
+  const S = !S0.alt ? S0 : n % 3 === 0 ? { ...S0, repeat: true, pick: 1 } : n % 3 === 1 ? { ...S0, stops: 1, pick: 1, slack: 2, cost: [8, 12] } : { ...S0, debug: true, repeat: true, cost: [6, 10] };
   for (let attempt = 0; attempt < 600; attempt++) {
     const r = robotRng(60013 + n * 7919 + attempt * 104729);
     const { w, h } = S;
-    const start = S.up ? { x: Math.floor(r() * w), y: h - 1, d: 0 } : { x: Math.floor(r() * w), y: Math.floor(r() * h), d: Math.floor(r() * 4) };
+    const start = S.up ? { x: Math.floor(r() * w), y: h - 1 - Math.floor(r() * 2), d: 0 } : { x: Math.floor(r() * w), y: Math.floor(r() * h), d: S.abs || S.faceUp ? 0 : Math.floor(r() * 4) };
     const gate = robotGate(r, w, h, S.up);
-    if (Math.abs(gate.x - start.x) + Math.abs(gate.y - start.y) < 3) continue;
+    const dist = Math.abs(gate.x - start.x) + Math.abs(gate.y - start.y);
+    if (dist < (S.dist ? S.dist[0] : 3) || (S.dist && dist > S.dist[1])) continue;
     const taken = new Set([start.y * w + start.x, gate.y * w + gate.x]);
     const free = (x, y) => x >= 0 && y >= 0 && x < w && y < h && !taken.has(y * w + x);
-    let mover = null; // placed below, across the way the robot would go without it
     const obst = [];
     const k = S.obst[0] + Math.floor(r() * (S.obst[1] - S.obst[0] + 1));
     for (let a = 0; a < 200 && obst.length < k; a++) { // small cars, and now and then a bus two squares long
-      const c = { x: Math.floor(r() * w), y: Math.floor(r() * h), d: Math.floor(r() * 4), len: r() < 0.35 ? 2 : 1 };
+      const c = { x: Math.floor(r() * w), y: Math.floor(r() * h), d: Math.floor(r() * 4), len: r() < 0.35 && w > 4 ? 2 : 1 };
       const cells = robotObstCells(c);
       if (!cells.every(([x, y]) => free(x, y))) continue;
       for (const [x, y] of cells) taken.add(y * w + x);
@@ -7640,26 +7647,21 @@ function generateRobotLevel(n) {
       people.push({ ...at, color: house ? RB_COLS.find(c => c !== color && c !== RB_COLS[(RB_COLS.indexOf(color) + 1) % 5]) : color, dest });
     }
     if (people.length < (S.pick || 0) || (S.house && !people[0].dest)) continue;
-    const cards = [...RB_MOVES, ...(S.repeat ? RB_REPEATS : []), ...(S.mover ? ['W'] : []), ...(S.pick ? ['P'] : []), ...(S.house ? ['D'] : [])];
-    const lv0 = { w, h, start, gate, obst, people, mover, cards };
-    if (S.mover) { // the moving car's lane: 3–4 squares crossing the robot's best way through
+    const cards = [...(S.abs ? RB_ABS : RB_MOVES), ...(S.repeat ? RB_REPEATS : []), ...(S.stops ? ['W'] : []), ...(S.pick ? ['P'] : []), ...(S.house ? ['D'] : [])];
+    const lv0 = { w, h, start, gate, obst, people, stops: [], cards };
+    if (S.stops) { // a stop sign on a square the robot's best way goes through
       const still = robotSolve({ ...lv0, cards: cards.filter(c => c !== 'W') });
       if (!still) continue;
-      const route = robotRun(lv0, still.prog).steps.filter(q => q.m === 'F' && q.x >= 0 && q.y >= 0 && q.x < w && q.y < h && !(q.x === gate.x && q.y === gate.y));
-      if (route.length < 2) continue;
-      const q = route[1 + Math.floor(r() * (route.length - 1))], horiz = q.d % 2 === 0, len = 3 + Math.floor(r() * 2), off = Math.floor(r() * len);
-      const path = Array.from({ length: len }, (_, k) => ({ x: q.x + (horiz ? k - off : 0), y: q.y + (horiz ? 0 : k - off) }));
-      if (!path.every(c => (c.x === q.x && c.y === q.y) || free(c.x, c.y)) || path.some(c => people.some(p => (p.x === c.x && p.y === c.y) || (p.dest && p.dest.x === c.x && p.dest.y === c.y)))) continue;
-      lv0.mover = mover = { path: r() < 0.5 ? path : path.reverse(), color: 'c' };
+      const route = robotRun(lv0, still.prog).steps.filter(q => q.x >= 0 && q.y >= 0 && q.x < w && q.y < h && !(q.x === start.x && q.y === start.y) && !(q.x === gate.x && q.y === gate.y) && !people.some(p => p.x === q.x && p.y === q.y));
+      if (!route.length) continue;
+      const q = route[Math.floor(r() * route.length)];
+      lv0.stops = [{ x: q.x, y: q.y }];
     }
     const sol = robotSolve(lv0);
     if (!sol || sol.cost < S.cost[0] || sol.cost > S.cost[1]) continue;
-    if (S.turns) { const k = sol.prog.filter(c => c === 'L' || c === 'R').length; if (k < S.turns[0] || k > S.turns[1]) continue; }
+    if (S.turns) { const k2 = robotTurns(sol.prog); if (k2 < S.turns[0] || k2 > S.turns[1]) continue; }
+    if (S.stops && !sol.prog.includes('W')) continue; // the stop sign is on the way, not avoided
     if (S.repeat && !S.debug) { const plain = robotSolve({ ...lv0, cards: cards.filter(c => !RB_REPEATS.includes(c)) }); if (!plain || plain.cost - sol.cost < 2) continue; } // loops have to really help
-    if (mover) { // the moving car has to matter: the best way round without it runs into it
-      const still = robotSolve({ ...lv0, mover: null, cards: cards.filter(c => c !== 'W') });
-      if (!still || robotRun(lv0, still.prog).result !== 'mover') continue;
-    }
     let prog = null, slots = sol.cost + (S.slack || 0);
     if (S.debug) { // the shortest program with one bug: a card swapped, one too many, or one missing
       const kind = ['swap', 'extra', 'missing'][(n + attempt) % 3], moves = cards.filter(c => !RB_REPEATS.includes(c));
@@ -7680,7 +7682,7 @@ function generateRobotLevel(n) {
     const riders = people.filter(q => !q.dest).length;
     return {
       kind: 'robot', n, step, w, h, s: 1, c: encodeCars(cars), q: color.repeat(4 - riders), paced: 1,
-      start, gate, obst, people, mover, cards, riders, slots, debug: !!S.debug, prog, best: sol.cost,
+      start, gate, obst, people, stops: lv0.stops, cards, riders, slots, debug: !!S.debug, prog, best: sol.cost,
     };
   }
   throw new Error('robot level ' + n + ' could not be built');
@@ -7694,7 +7696,7 @@ class RobotGame {
     this.sel = -1;    // the card picked in the program (to delete, insert before, or replace)
     this.ins = -1;    // where the next card goes in, when inserting
     this.edits = 0;   // in a bug level only one change is allowed before trying it
-    this.view = { picked: new Set(), dropped: new Set(), mover: null, hop: null };
+    this.view = { picked: new Set(), dropped: new Set(), hop: null };
   }
   kinds() { return this.lv.cards; }
   /** Can the program be changed now? A bug level allows one change, then ▶ (or start over). */
@@ -7734,23 +7736,28 @@ class RobotGame {
 }
 
 // ---------- drawing ----------
-const RB_ICON = { F: '↑', L: '↰', R: '↱', x2: '×2', x3: '×3', W: '🛑', P: '🙋', D: '👋' };
+const RB_ICON = { F: '↑', L: '↰', R: '↱', x3: '×3', x4: '×4', W: '🛑', P: '🙋', D: '👋', gU: '⬆', gR: '➡', gD: '⬇', gL: '⬅' };
+/** A fat arrow pointing that way on the screen. */
+const rbArrow = rot => `<svg viewBox="0 0 24 24"><path transform="rotate(${rot} 12 12)" d="M12 3 21 12.5h-5.5V21h-7v-8.5H3z" fill="currentColor" stroke="none"/></svg>`;
 /** Drawn icons: straight on, and turns as a curl round the spot (the car turns where it stands). */
 const RB_SVG = {
-  F: '<svg viewBox="0 0 24 24"><path d="M12 20.5V4.5M5.5 10.5 12 4l6.5 6.5"/></svg>',
+  // forward: a little car with a chevron ahead of it (go the way the car faces; not "up" like the arrow cards)
+  F: '<svg viewBox="0 0 24 24"><rect x="7.5" y="10" width="9" height="12.5" rx="3.2" fill="currentColor" stroke="none"/><rect x="9.2" y="12.4" width="5.6" height="2.6" rx="1" fill="#e6f1fb" stroke="none"/><path d="M7 7.2 12 2.6l5 4.6"/></svg>',
   R: '<svg viewBox="0 0 24 24"><path d="M6.4 18.6A7.6 7.6 0 1 1 19.6 13"/><path d="M15.9 10.2 19.6 14.2 23 10.2"/></svg>',
   L: '<svg viewBox="0 0 24 24"><path d="M17.6 18.6A7.6 7.6 0 1 0 4.4 13"/><path d="M8.1 10.2 4.4 14.2 1 10.2"/></svg>',
   // wait: a street stop sign, red octagon with a white rim and STOP
   W: '<svg viewBox="0 0 24 24"><path d="M7.9 1.5h8.2l5.9 5.9v8.2l-5.9 5.9H7.9L2 15.6V7.4z" fill="#d6312b" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/><text x="12" y="14.2" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="6.4" fill="#fff" stroke="none">STOP</text></svg>',
 };
+Object.assign(RB_SVG, { gU: rbArrow(0), gR: rbArrow(90), gD: rbArrow(180), gL: rbArrow(270) });
+RB_SVG.x3 = '<span class="rbRep">↻<b>3</b></span>'; RB_SVG.x4 = '<span class="rbRep">↻<b>4</b></span>';
 const robotIcon = c => RB_SVG[c] || RB_ICON[c];
-const RB_KIND = { F: '', L: ' turn', R: ' turn', x2: ' rep', x3: ' rep', W: ' act', P: ' act', D: ' act' };
+const RB_KIND = { F: '', L: ' turn', R: ' turn', x3: ' rep', x4: ' rep', W: ' act', P: ' act', D: ' act', gU: ' abs', gR: ' abs', gD: ' abs', gL: ' abs' };
 const robotEase = k => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 
 function robotHooks(game) {
   const lv = game.lv;
   const cellXY = (r, x, y) => ({ x: r.L.lotX + (x + 0.5) * r.L.cs, y: r.L.lotY + (y + 0.5) * r.L.cs });
-  /** A small car one square long, or a bus two squares long, at the robot's own size (parked cars, the moving car). */
+  /** A small car one square long, or a bus two squares long, at the robot's own size (the parked cars). */
   const smallCar = (r, ctx, x, y, ang, color, bus) => {
     const vc = { len: bus ? 4 : 2, seats: bus ? 10 : 4, color, filled: [], flip: 1 }, k = (r.L.cs * (bus ? 1.84 : 0.92)) / carDims(r.L.cs, vc.len).L;
     r.drawShadow(vc, x, y, ang, r.L.cs, k, 0);
@@ -7771,15 +7778,24 @@ function robotHooks(game) {
       const b = r.bayRect(0);
       ctx.fillStyle = 'rgba(150,160,174,0.85)'; rrect(ctx, b.x, b.y, b.w, b.h, 9); ctx.fill();
       ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; rrect(ctx, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 7); ctx.stroke(); ctx.setLineDash([]);
-      // squares to count steps on
-      ctx.strokeStyle = 'rgba(60,70,90,0.12)'; ctx.lineWidth = 1;
+      // squares to count steps on: dark lines on a light car park, light lines on a dark one (the night city)
+      const lot = (r.theme && r.theme.lot) || '#cccccc', hex = lot.replace('#', ''), full = hex.length === 3 ? hex.split('').map(c => c + c).join('') : hex.slice(0, 6);
+      const lum = (0.299 * parseInt(full.slice(0, 2), 16) + 0.587 * parseInt(full.slice(2, 4), 16) + 0.114 * parseInt(full.slice(4, 6), 16)) / 255;
+      ctx.strokeStyle = lum < 0.45 ? 'rgba(255,255,255,0.22)' : 'rgba(60,70,90,0.14)'; ctx.lineWidth = lum < 0.45 ? 1.5 : 1;
       for (let x = 1; x < lv.w; x++) { ctx.beginPath(); ctx.moveTo(L.lotX + x * L.cs, L.lotY + 4); ctx.lineTo(L.lotX + x * L.cs, L.lotY + L.lotH - 4); ctx.stroke(); }
       for (let y = 1; y < lv.h; y++) { ctx.beginPath(); ctx.moveTo(L.lotX + 4, L.lotY + y * L.cs); ctx.lineTo(L.lotX + L.lotW - 4, L.lotY + y * L.cs); ctx.stroke(); }
-      // the moving car's lane
-      if (lv.mover) {
-        const p = lv.mover.path, a0 = cellXY(r, p[0].x, p[0].y), a1 = cellXY(r, p[p.length - 1].x, p[p.length - 1].y);
-        ctx.strokeStyle = 'rgba(42,198,216,0.35)'; ctx.lineWidth = L.cs * 0.5; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.stroke(); ctx.lineCap = 'butt';
+      // stop signs: the whole square tinted red, and a sign in its corner (the same whichever way the car comes)
+      for (const q of lv.stops || []) {
+        const c = cellXY(r, q.x, q.y), s = L.cs;
+        ctx.fillStyle = 'rgba(214,49,43,0.28)'; rrect(ctx, c.x - s * 0.47, c.y - s * 0.47, s * 0.94, s * 0.94, 6); ctx.fill();
+        ctx.strokeStyle = 'rgba(214,49,43,0.85)'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const sx = c.x + s * 0.3, sy = c.y - s * 0.3, R = s * 0.17;
+        ctx.fillStyle = '#8a8f99'; ctx.fillRect(sx - 1.5, sy, 3, s * 0.3);
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; ctx[k ? 'lineTo' : 'moveTo'](sx + R * Math.cos(a), sy + R * Math.sin(a)); }
+        ctx.closePath(); ctx.fillStyle = '#d6312b'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = `900 ${Math.max(5, Math.round(R * 0.62))}px Arial, sans-serif`; ctx.fillText('STOP', sx, sy + 0.5);
       }
       // houses for passengers to be dropped off at, in their colour
       for (const q of lv.people) if (q.dest) {
@@ -7817,11 +7833,6 @@ function robotHooks(game) {
         const a = cellXY(r, o.x, o.y), b = o.len === 2 ? cellXY(r, o.x + RB_DX[o.d], o.y + RB_DY[o.d]) : a;
         smallCar(r, ctx, (a.x + b.x) / 2, (a.y + b.y) / 2, o.d * Math.PI / 2, o.color, o.len === 2);
       }
-      // the moving car
-      if (lv.mover) {
-        const m = V.mover || { ...cellXY(r, lv.mover.path[0].x, lv.mover.path[0].y), ang: robotLaneAng(lv, 0) };
-        smallCar(r, ctx, m.x, m.y, m.ang, lv.mover.color);
-      }
       if (vc && vc.mode === 'fly' && !game.done) { // a glow under the robot so it stands out from the parked cars
         ctx.fillStyle = `rgba(255,220,90,${0.35 + 0.15 * Math.sin(now / 300)})`;
         ctx.beginPath(); ctx.arc(vc.fx, vc.fy, L.cs * 0.48, 0, Math.PI * 2); ctx.fill();
@@ -7842,15 +7853,15 @@ function robotHooks(game) {
   };
   return H;
 }
-/** Which way the moving car faces at beat t (towards where it goes next). */
-function robotLaneAng(lv, t) {
-  const a = robotMoverAt(lv, t), b = robotMoverAt(lv, t + 1);
-  return Math.atan2(b.x - a.x, -(b.y - a.y));
-}
 
 // ---------- in the app ----------
 const robotLevels = new Map();
-function robotLevel(n) { if (!robotLevels.has(n)) robotLevels.set(n, generateRobotLevel(n)); return robotLevels.get(n); }
+function robotControls() { const p = kidsProgress('robot'); return p.controls || 'auto'; }
+function robotLevel(n) {
+  const key = n + robotControls();
+  if (!robotLevels.has(key)) robotLevels.set(key, generateRobotLevel(n, robotControls()));
+  return robotLevels.get(key);
+}
 
 function startRobot(app, n) {
   const lv = robotLevel(n);
@@ -7871,15 +7882,28 @@ function robotPlace(app) {
   vc.mode = 'fly'; vc.fk = r.kids.robotK(r); vc.lifted = 0;
   vc.fx = L.lotX + (lv.start.x + 0.5) * L.cs; vc.fy = L.lotY + (lv.start.y + 0.5) * L.cs; vc.fang = lv.start.d * Math.PI / 2;
   vc.rattle = null;
-  g.view.picked.clear(); g.view.dropped.clear(); g.view.hop = null; g.view.mover = null;
+  g.view.picked.clear(); g.view.dropped.clear(); g.view.hop = null;
 }
 
 function robotPanel(app) {
   const g = app.robot, el = document.getElementById('kidsPanel'), lv = g.lv;
-  const slots = Array.from({ length: lv.slots }, (_, i) => {
+  const slotHtml = (i, extra = '') => {
     const c = g.prog[i];
-    return `<button class="rbSlot${c ? ' rbCard' + RB_KIND[c] : ''}${i === g.bad ? ' bad' : ''}${i === g.sel ? ' sel' : ''}${i === g.ins ? ' insBefore' : ''}" data-i="${i}">${c ? robotIcon(c) : ''}</button>`;
-  }).join('');
+    return `<button class="rbSlot${c ? ' rbCard' + RB_KIND[c] : ''}${extra}${i === g.bad ? ' bad' : ''}${i === g.sel ? ' sel' : ''}${i === g.ins ? ' insBefore' : ''}" data-i="${i}">${c ? robotIcon(c) : ''}</button>`;
+  };
+  // what the row shows: the cards, a whole empty square where a card is going in, then the free spaces
+  const items = g.prog.map((c, i) => ({ html: slotHtml(i), rep: RB_REPEATS.includes(c), i }));
+  if (g.ins >= 0) items.splice(g.ins, 0, { html: `<button class="rbSlot insSlot" data-ins="1" aria-label="${t('robotIns')}"></button>` });
+  for (let i = g.prog.length; items.length < lv.slots; i++) items.push({ html: slotHtml(i), i });
+  // a repeat card and the card after it sit together in one frame: the loop
+  let slots = '';
+  for (let k = 0; k < items.length; k++) {
+    if (items[k].rep) {
+      const body = items[k + 1] ? items[k + 1].html.replace('class="rbSlot', 'class="rbSlot loopBody') : '';
+      slots += `<span class="rbLoop"><em class="rbCount"></em>${items[k].html}${body}</span>`;
+      k++;
+    } else slots += items[k].html;
+  }
   const tray = g.kinds().map(k => `<button class="rbCard rbTray${RB_KIND[k]}" data-k="${k}">${robotIcon(k)}</button>`).join('');
   const side = lv.debug ? `<button class="rbDel rbReset" aria-label="${t('robotReset')}">↺</button>` : `<button class="rbDel" aria-label="${t('robotDel')}">⌫</button>`;
   el.innerHTML = (lv.debug ? `<div class="rbBug">🐞 ${t(g.edits ? 'robotBugTry' : 'robotBug')}</div>` : '')
@@ -7888,6 +7912,7 @@ function robotPanel(app) {
   const redraw = () => { sfx('click'); robotPanel(app); };
   el.querySelectorAll('.rbProg .rbSlot').forEach(b => {
     b.onclick = () => {
+      if (b.dataset.ins) { g.ins = -1; redraw(); return; } // tapping the empty square cancels the insert
       const i = +b.dataset.i;
       if (i < g.prog.length) { if (g.pick(i)) redraw(); }
       else if (g.sel >= 0 || g.ins >= 0) { g.sel = -1; g.ins = -1; redraw(); } // an empty space lets go
@@ -7924,21 +7949,29 @@ async function robotGo(app) {
   const anim = (dur, fn) => new Promise(done => r.anim(dur, fn, done));
   const cell = (x, y) => ({ x: L.lotX + (x + 0.5) * L.cs, y: L.lotY + (y + 0.5) * L.cs });
   const slot = i => document.querySelector(`#kidsPanel .rbSlot[data-i="${i}"]`);
+  const lit = () => document.querySelectorAll('#kidsPanel .rbSlot.now, #kidsPanel .rbLoop.now').forEach(e => e.classList.remove('now'));
+  const mv = () => {};
+  const turnTo = (from, to) => from + ((((to - from) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); // the short way round
   let x0 = vc.fx, y0 = vc.fy, a0 = vc.fang;
   for (const s of res.steps) {
     if (!alive()) return;
-    document.querySelectorAll('#kidsPanel .rbSlot.now').forEach(e => e.classList.remove('now'));
+    lit();
     const sl = slot(s.card); if (sl) sl.classList.add('now');
-    const tx = L.lotX + (s.x + 0.5) * L.cs, ty = L.lotY + (s.y + 0.5) * L.cs;
-    // the moving car takes its step on the same beat
-    let mv = () => {};
-    if (lv.mover) {
-      const ma = cell(robotMoverAt(lv, s.t - 1).x, robotMoverAt(lv, s.t - 1).y), mb = cell(robotMoverAt(lv, s.t).x, robotMoverAt(lv, s.t).y), ang = robotLaneAng(lv, s.t - 1);
-      mv = q => { V.mover = { x: ma.x + (mb.x - ma.x) * q, y: ma.y + (mb.y - ma.y) * q, ang }; };
+    if (s.loop != null) { // a loop counts its rounds: 1/3, 2/3, 3/3
+      const box = sl && sl.closest('.rbLoop');
+      if (box) { box.classList.add('now'); const c = box.querySelector('.rbCount'); if (c) c.textContent = `${s.it}/${s.of}`; }
     }
-    if (s.m === 'F') { sfx('pop'); await anim(s.crash ? 0.25 : 0.42, p => { const q = robotEase(p); vc.fx = x0 + (tx - x0) * q; vc.fy = y0 + (ty - y0) * q; mv(q); }); }
-    else if (s.m === 'L' || s.m === 'R') { const ta = a0 + (s.m === 'L' ? -1 : 1) * Math.PI / 2; await anim(0.32, p => { vc.fang = a0 + (ta - a0) * robotEase(p); mv(robotEase(p)); }); a0 = ta; }
-    else if (s.m === 'W') { await anim(0.42, p => { mv(robotEase(p)); vc.rattle = { x: 0, y: -Math.sin(p * Math.PI) * 2 }; }); vc.rattle = null; }
+    const tx = L.lotX + (s.x + 0.5) * L.cs, ty = L.lotY + (s.y + 0.5) * L.cs;
+    if (RB_ABS.includes(s.m) && Math.abs(turnTo(a0, s.d * Math.PI / 2) - a0) > 0.01) { // an arrow: turn to face it first
+      const ta = turnTo(a0, s.d * Math.PI / 2);
+      await anim(0.22, p => { vc.fang = a0 + (ta - a0) * robotEase(p); }); a0 = ta;
+    }
+    if (s.m === 'F' || RB_ABS.includes(s.m)) { sfx('pop'); await anim(0.42, p => { const q = robotEase(p); vc.fx = x0 + (tx - x0) * q; vc.fy = y0 + (ty - y0) * q; }); }
+    else if (s.m === 'L' || s.m === 'R') { const ta = a0 + (s.m === 'L' ? -1 : 1) * Math.PI / 2; await anim(0.32, p => { vc.fang = a0 + (ta - a0) * robotEase(p); }); a0 = ta; }
+    else if (s.m === 'W') { // brakes: a little dip, and a stop sign it stopped at nods
+      if (s.stopped) sfx('pop');
+      await anim(0.5, p => { vc.rattle = { x: 0, y: Math.sin(p * Math.PI) * L.cs * 0.06 }; }); vc.rattle = null;
+    }
     else if (s.m === 'P' || s.m === 'D') { // someone hops in, or out to their house
       const q = lv.people[s.pick ?? s.drop], home = s.drop != null, c = cell(q.x, q.y);
       V.hop = home ? { i: s.drop, in: false, x0: vc.fx, y0: vc.fy, x1: cell(q.dest.x, q.dest.y).x, y1: cell(q.dest.x, q.dest.y).y - L.cs * 0.2, t0: r.now } : { i: s.pick, in: true, x0: c.x, y0: c.y - L.cs * 0.25, x1: vc.fx, y1: vc.fy, t0: r.now };
@@ -7950,11 +7983,11 @@ async function robotGo(app) {
     x0 = vc.fx; y0 = vc.fy;
   }
   if (!alive()) return;
-  document.querySelectorAll('#kidsPanel .rbSlot.now').forEach(e => e.classList.remove('now'));
+  lit(); document.querySelectorAll('#kidsPanel .rbCount').forEach(e => { e.textContent = ''; });
   if (res.result === 'exit') return robotArrive(app);
   // it went wrong: a bump (or a shake), the card turns red, then everything goes back to the start
   const d = Math.round((((vc.fang / (Math.PI / 2)) % 4) + 4) % 4), bump = res.result === 'car' || res.result === 'curb';
-  sfx('refuse'); vibrate(bump || res.result === 'mover' ? [30, 30, 30] : 15);
+  sfx('refuse'); vibrate(bump ? [30, 30, 30] : 15);
   if (bump) await anim(0.35, p => { const k = Math.sin(p * Math.PI) * L.cs * 0.22; vc.fx = x0 + RB_DX[d] * k; vc.fy = y0 + RB_DY[d] * k; });
   const off = { x: 0, y: 0 }; vc.rattle = off;
   await anim(0.5, p => { off.x = Math.sin(p * Math.PI * 8) * (1 - p) * L.cs * 0.08; });
@@ -7965,15 +7998,13 @@ async function robotGo(app) {
   if (!alive() || g.running) return;
   const sx = L.lotX + (lv.start.x + 0.5) * L.cs, sy = L.lotY + (lv.start.y + 0.5) * L.cs, sa = lv.start.d * Math.PI / 2;
   if (lv.debug) { g.reset(); robotPanel(app); } // a fix that didn't work: back to the program as it was
-  const fx = vc.fx, fy = vc.fy, fa = vc.fang, m0 = V.mover;
-  const m1 = lv.mover ? { ...cell(lv.mover.path[0].x, lv.mover.path[0].y), ang: robotLaneAng(lv, 0) } : null;
+  const fx = vc.fx, fy = vc.fy, fa = vc.fang;
   V.picked.clear(); V.dropped.clear();
   await anim(0.6, p => {
     const q = robotEase(p);
     vc.fx = fx + (sx - fx) * q; vc.fy = fy + (sy - fy) * q - Math.sin(Math.PI * q) * L.cs * 0.6; vc.fang = fa + (sa - fa) * q; vc.lifted = Math.sin(Math.PI * q);
-    if (m0 && m1) V.mover = { x: m0.x + (m1.x - m0.x) * q, y: m0.y + (m1.y - m0.y) * q, ang: m1.ang };
   });
-  vc.lifted = 0; vc.fang = sa; V.mover = null;
+  vc.lifted = 0; vc.fang = sa;
 }
 
 /** Out through the gate: round to the bay, and the people waiting there get in. */
@@ -8019,7 +8050,18 @@ async function robotArrive(app) {
 function robotTap() { /* the robot only moves by its program */ }
 
 function robotLevelList(app) {
-  app.kidsLevelScreen({ id: 'robot', title: t('robotName'), start: n => startRobot(app, n) });
+  const p = kidsProgress('robot'), now = robotControls();
+  app.kidsLevelScreen({
+    id: 'robot', title: t('robotName'), start: n => startRobot(app, n),
+    // how the car is driven: by the plan, always with screen arrows, or always forward and turns
+    extra: `<div class="mixTypes rhythmSpeed"><span class="rhythmSpeedLbl">${t('robotControls')}</span>${['auto', 'abs', 'rel'].map(c => `<button class="chip ${now === c ? 'on' : ''}" data-ctl="${c}">${t('robotCtl_' + c)}</button>`).join('')}</div>`,
+    onExtra: root => root.querySelectorAll('[data-ctl]').forEach(b => {
+      b.onclick = () => {
+        p.controls = b.dataset.ctl; persist(); sfx('click');
+        root.querySelectorAll('[data-ctl]').forEach(o => o.classList.toggle('on', o === b));
+      };
+    }),
+  });
 }
 
 registerKidsMode('robot', {
@@ -8034,7 +8076,8 @@ registerKidsMode('robot', {
     id: 'robot', n: app.levelNum, score: app.robot.score(), stars: app.robot.stars(),
     next: k => startRobot(app, k), replay: k => startRobot(app, k), levels: () => robotLevelList(app),
   }),
-  tip: 'robotTip',
+  // a tip for the first level, and again when new cards come in
+  tip: n => (robotControls() === 'rel' && n === 1 ? 'robotTipTurns' : robotControls() !== 'auto' && n === 25 ? null : ({ 1: 'robotTip', 13: 'robotTipPick', 19: 'robotTipStop', 25: 'robotTipTurns', 43: 'robotTipLoop', 51: 'robotTipHouse', 57: 'robotTipBug' })[n] || null),
   noBoosters: true,
   panel: true,
   mixIcon: '<span>↱</span>',
@@ -8702,7 +8745,7 @@ class App {
     this.themeLevel = themeLevel;
     this.relayout();
     this.renderer.start();
-    this.tipKey = mode === 'main' ? TIPS[n] : KIDS_REG[mode] && KIDS_REG[mode].tip && n === 1 && !this.mixPendingTip ? KIDS_REG[mode].tip : null;
+    this.tipKey = mode === 'main' ? TIPS[n] : KIDS_REG[mode] && KIDS_REG[mode].tip && !this.mixPendingTip ? (typeof KIDS_REG[mode].tip === 'function' ? KIDS_REG[mode].tip(n) : n === 1 ? KIDS_REG[mode].tip : null) : null;
     if (mode !== 'main') { if (this.tipKey && !save.seen[this.tipKey]) this.showTip(t(this.tipKey)); else this.hideTip(false); return; }
     const tip = TIPS[n];
     if (tip && !save.seen[tip]) this.showTip(t(tip)); else this.hideTip(false);
