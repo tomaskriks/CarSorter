@@ -44,6 +44,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .rbRow{margin-top:4px}
 .rbTray{box-shadow:0 4px 0 rgba(34,48,74,.28)}.rbTray:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(34,48,74,.28)}
 .rbDel{box-shadow:0 4px 0 rgba(34,48,74,.18)}
+.rbJoyRow{flex-wrap:nowrap;gap:14px}.rbJoy{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,42px);gap:4px}
+.rbJoy span{display:flex;align-items:center;justify-content:center}.rbJoyRow .rbTray{width:46px;height:42px}
+.rbHub{width:22px;height:22px;border-radius:50%;background:#dfe4ec;box-shadow:inset 0 2px 3px rgba(34,48,74,.25)}
+.rbSide{display:grid;grid-template-rows:repeat(3,42px);grid-auto-flow:column;gap:6px;align-content:center}
+.rbGoCol{display:flex;flex-direction:column;align-items:center;gap:8px}.rbGoCol .rbPlay{margin-left:0}.rbGoCol .rbDel{height:42px}
 .rbTray{width:46px;height:48px;border-radius:12px;font:900 26px system-ui,sans-serif;color:#22304a;padding:0}
 .rbTray.rep{font-size:20px}
 .rbDel{width:44px;height:50px;border-radius:12px;border:2px solid #b3bac6;background:#fff;font-size:22px;color:#5b6577}
@@ -6396,14 +6401,17 @@ const PARADE_FONT = 'system-ui, sans-serif';
 /** Renderer hooks: the parade lane and side bays replace the queue and the bays. */
 function paradeHooks(game) {
   const total = game.lv.seq.length, P = game.lv.pattern.length, rounds = Math.ceil(total / P);
-  const rpr = Math.min(rounds, paradeRoundsPerRow(P)), rows = Math.ceil(rounds / rpr);
   const GAP = 0.3; // space between rounds, in slots
-  const laneW = rpr * P + (rpr - 1) * GAP;
-  const bayCols = Math.ceil(game.lv.bays / rows), unitsW = laneW + 0.45 + bayCols;
+  let rpr, rows, laneW, bayCols, unitsW;
+  const shape = k => { rpr = k; rows = Math.ceil(rounds / rpr); laneW = rpr * P + (rpr - 1) * GAP; bayCols = Math.ceil(game.lv.bays / rows); unitsW = laneW + 0.45 + bayCols; };
+  /** The whole parade in one row when the screen is wide enough for roomy spaces (a wide tablet); else whole rounds a row. */
+  const fit = W => { shape(rounds); if ((W - 14) / unitsW < 56) shape(Math.min(rounds, paradeRoundsPerRow(P))); };
+  fit(390);
   const fake = c => ({ len: 2, seats: 4, color: c, filled: [c, c, c, c], flip: 1 });
   const H = {
     noQueue: true,
     layoutTop(r, L, W, Hh) {
+      fit(W);
       L.spotsY = L.queueY + L.queueH + 4; // the queue of people stands above the parade lane
       L.colW = Math.min(76, (W - 14) / unitsW);
       L.slotW = L.colW;
@@ -6932,32 +6940,35 @@ registerKidsMode('read', {
 
 // ---- shapes.js ----
 // Shapes: for the smallest players. Every car carries a big shape (circle, square, triangle, star, heart).
-// First "twins": park any car, then find the one that looks just the same and park it beside it.
-// Then "shape bays": each space shows the shape (and at first the colour) of the car that fits it.
+// Always pairs of spaces with "=" between them. First park any car and then the one that looks just the same
+// beside it; then a car is already parked on the left; then a sign shows the coloured shape; then only its outline.
 // The glowing space is the one to fill next. No blocking, no timer; a wrong car just goes back. Our own design.
+// Pictures (pictures.js) follows the very same steps with pictures instead of shapes.
 
 // ---------- levels ----------
 const SHAPE_KINDS = ['o', 's', 't', 'x', 'h']; // circle, square, triangle, star, heart
 const SHAPE_COLS = ['r', 'b', 'y', 'g', 'p'];
 /**
- * Steps. twins: pairs to park side by side; match: 'col' colour alone tells them apart · 'shape' only the shape
- * does (one colour) · 'both' colour and shape are needed. Bays steps: n spaces; outline 'col' coloured outlines
- * and decoys in other colours · 'grey' shape only, any colour fits · 'both' coloured outlines and decoys that share
- * a colour or a shape with a space.
+ * The steps of Shapes and Pictures, the same in both. pairs: pairs of spaces. left: what the left space of a pair
+ * holds · 'free' nothing (park any car there, then its twin) · 'car' a car already parked · 'sign' a sign with the
+ * thing itself · 'outline' a sign with only its outline (Shapes) or shadow (Pictures). help, while twins are matched:
+ * 'col' each pair its own colour · 'one' all one colour (only the shape / picture tells) · 'both' colour and
+ * shape / picture are both needed. decoys: extra cars that fit nowhere; tricky: decoys that look like a sign.
  */
-const SHAPE_STEPS = [
-  { from: 1, twins: 2, match: 'col' },
-  { from: 5, twins: 3, match: 'col' },
-  { from: 10, twins: 3, match: 'shape' },
-  { from: 15, twins: 4, match: 'both' },
-  { from: 21, bays: 3, outline: 'col', decoys: 2 },
-  { from: 29, bays: 4, outline: 'grey', decoys: 3 },
-  { from: 37, bays: 4, outline: 'both', decoys: 4 },
-  { from: 47, bays: 5, outline: 'both', decoys: 3 },
+const PAIR_STEPS = [
+  { from: 1, pairs: 2, left: 'free', help: 'col', decoys: 0 },
+  { from: 5, pairs: 3, left: 'free', help: 'col', decoys: 0 },
+  { from: 9, pairs: 3, left: 'car', help: 'one', decoys: 1 },
+  { from: 14, pairs: 4, left: 'car', help: 'both', decoys: 2 },
+  { from: 20, pairs: 3, left: 'sign', decoys: 1 },
+  { from: 27, pairs: 4, left: 'sign', decoys: 2 },
+  { from: 34, pairs: 3, left: 'outline', decoys: 2 },
+  { from: 41, pairs: 4, left: 'outline', decoys: 3, tricky: true },
 ];
+function pairStep(n) { let s = 1; PAIR_STEPS.forEach((x, i) => { if (n >= x.from) s = i + 1; }); return s; }
+const SHAPE_STEPS = PAIR_STEPS;
+const shapeStep = pairStep;
 const SHAPE_W = 5, SHAPE_H = 7; // a small lot: big cars for small fingers
-
-function shapeStep(n) { let s = 1; SHAPE_STEPS.forEach((x, i) => { if (n >= x.from) s = i + 1; }); return s; }
 
 function shapeRng(seed) {
   let a = seed >>> 0;
@@ -6994,52 +7005,61 @@ function shapePlace(r, items) {
   return placed;
 }
 
-/** The car designs of a twins level: each pair is unique; how they differ depends on the step. */
-function shapeTwins(r, S, n) {
-  const cols = shapeShuffle(r, SHAPE_COLS.slice()), kinds = shapeShuffle(r, SHAPE_KINDS.slice());
-  if (S.match === 'col') return cols.slice(0, S.twins).map((color, k) => ({ color, shape: kinds[k] }));
-  if (S.match === 'shape') { // one colour on odd levels, one shape on even ones: only the other thing tells them apart
-    return n % 2 ? kinds.slice(0, S.twins).map(shape => ({ color: cols[0], shape })) : cols.slice(0, S.twins).map(color => ({ color, shape: kinds[0] }));
+/**
+ * Builds a pairs level from what each pair shows (want: [{shape, color}]), the decoys and the signs:
+ * the cars in the lot, the spaces in fill order and the cars parked at the start. sign(w) gives a pair's sign
+ * (left 'sign' / 'outline') and right(w) the colour its right space needs (null: any colour).
+ */
+function pairLevel(r, S, want, decoys, sign, right) {
+  const lot = (S.left === 'free' ? want.flatMap(w => [w, w]) : want).concat(decoys).map(w => ({ ...w }));
+  const placed = shapePlace(r, shapeShuffle(r, lot));
+  if (!placed) return null;
+  placed.forEach((c, i) => { c.i = i; });
+  const bays = [], parked = [];
+  for (const w of want) {
+    if (S.left === 'free') bays.push({ kind: 'free' }, { kind: 'twin' });
+    else if (S.left === 'car') { // its twin starts in the left space (kept off the lot)
+      const i = placed.length;
+      placed.push({ x: 0, y: 0, dir: 0, len: 2, color: w.color, shape: w.shape, i });
+      parked.push([i, bays.length]);
+      bays.push({ kind: 'given', car: i }, { kind: 'twin' });
+    } else bays.push({ kind: 'sign', shape: w.shape, ...sign(w) }, { kind: 'shape', shape: w.shape, color: right(w), plain: true });
   }
-  // both: two colours × two shapes, so every pair shares its colour with one pair and its shape with another
-  return [[0, 0], [0, 1], [1, 0], [1, 1]].slice(0, S.twins).map(([a, b]) => ({ color: cols[a], shape: kinds[b] }));
+  return { placed, bays, parked };
 }
 
-/**
- * Level n: deterministic. bays: [{ kind: 'free' | 'twin' | 'shape', shape, color }] in the order they're filled;
- * shapes: the shape on each car.
- */
+/** Level n: deterministic. bays in the order they're filled; shapes: the shape on each car. */
 function generateShapeLevel(n) {
-  const step = shapeStep(n), S = SHAPE_STEPS[step - 1];
-  for (let attempt = 0; attempt < 60; attempt++) {
+  const step = pairStep(n), S = PAIR_STEPS[step - 1];
+  for (let attempt = 0; attempt < 80; attempt++) {
     const r = shapeRng(31337 + n * 7919 + attempt * 104729);
-    let bays, items;
-    if (S.twins) {
-      const pairs = shapeTwins(r, S, n);
-      bays = pairs.flatMap(() => [{ kind: 'free' }, { kind: 'twin' }]);
-      items = pairs.flatMap(p => [p, p]);
-    } else {
-      const cols = shapeShuffle(r, SHAPE_COLS.slice()), kinds = shapeShuffle(r, SHAPE_KINDS.slice());
-      const want = Array.from({ length: S.bays }, (_, k) => ({ shape: kinds[k], color: S.outline === 'both' ? cols[k % 3] : cols[k] }));
-      bays = want.map(w => ({ kind: 'shape', shape: w.shape, color: S.outline === 'grey' ? null : w.color }));
-      items = want.map(w => ({ ...w }));
-      const left = cols.slice(S.bays), spareKinds = kinds.slice(S.bays);
-      for (let k = 0; k < S.decoys; k++) {
-        const w = want[k % want.length];
-        if (S.outline === 'col') items.push({ color: left[k % Math.max(1, left.length)] || cols[(k + S.bays) % 5], shape: kinds[(k + 1) % kinds.length] });
-        else if (S.outline === 'grey') items.push({ color: cols[Math.floor(r() * 5)], shape: spareKinds[k % spareKinds.length] });
-        else { // shares the colour but not the shape, or the shape but not the colour
-          const other = SHAPE_COLS.find(c => c !== w.color && !want.some(v => v.color === c && v.shape === w.shape));
-          items.push(k % 2 ? { color: w.color, shape: kinds.find(q => q !== w.shape && !want.some(v => v.color === w.color && v.shape === q)) } : { color: other, shape: w.shape });
-        }
-      }
+    const cols = shapeShuffle(r, SHAPE_COLS.slice()), kinds = shapeShuffle(r, SHAPE_KINDS.slice());
+    const same = (a, b) => a.shape === b.shape && a.color === b.color;
+    let want;
+    if (S.help === 'one') want = kinds.slice(0, S.pairs).map(shape => ({ shape, color: cols[0] }));
+    else if (S.help === 'both') want = [[0, 0], [0, 1], [1, 0], [1, 1]].slice(0, S.pairs).map(([a, b]) => ({ color: cols[a], shape: kinds[b] }));
+    else if (S.tricky) want = kinds.slice(0, S.pairs).map((shape, k) => ({ shape, color: cols[k % 3] }));
+    else want = kinds.slice(0, S.pairs).map((shape, k) => ({ shape, color: cols[k] }));
+    // decoys: never a twin of anything; while colour or shape must be matched, they share one of the two
+    const pool = [];
+    for (const shape of SHAPE_KINDS) for (const color of SHAPE_COLS) {
+      const d = { shape, color };
+      if (want.some(w => same(w, d))) continue;
+      if (S.left === 'outline' && !S.tricky) { if (want.some(w => w.shape === shape)) continue; } // a grey outline takes any colour
+      else if (S.help === 'one') { if (color !== cols[0]) continue; }
+      else if (S.help === 'both' || S.tricky) { if (!want.some(w => w.shape === shape || w.color === color)) continue; }
+      pool.push(d);
     }
-    const placed = shapePlace(r, shapeShuffle(r, items.slice()));
-    if (!placed) continue;
-    placed.forEach((c, i) => { c.i = i; });
+    const decoys = shapeShuffle(r, pool).slice(0, S.decoys);
+    if (decoys.length < S.decoys) continue;
+    const grey = S.left === 'outline' && !S.tricky;
+    const built = pairLevel(r, S, want, decoys,
+      w => ({ color: grey ? null : w.color, show: S.left === 'sign' ? 'solid' : 'outline' }), w => (grey ? null : w.color));
+    if (!built) continue;
+    const { placed, bays, parked } = built;
     const lv = {
       kind: 'shapes', n, step, w: SHAPE_W, h: SHAPE_H, s: bays.length, c: encodeCars(placed), q: '', paced: 1,
-      bays, shapes: placed.map(c => c.shape),
+      bays, parked, pairs: 1, shapes: placed.map(c => c.shape),
     };
     if (shapePlay(lv).won) return lv;
   }
@@ -7134,6 +7154,12 @@ const SHAPE_LOOK = {
     ctx.lineWidth = Math.max(1.5, base * 0.045); ctx.strokeStyle = 'rgba(20,28,45,0.75)'; ctx.lineJoin = 'round'; ctx.stroke();
   },
   bay(ctx, bay, x, y, size) {
+    if (bay.show === 'solid') { // the shape just as it is on the car: filled in the car's colour
+      shapePath(ctx, bay.shape, x, y, size * 0.28);
+      ctx.fillStyle = PALETTE[bay.color].base; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(20,28,45,0.7)'; ctx.lineJoin = 'round'; ctx.stroke();
+      return;
+    }
     const col = bay.color ? PALETTE[bay.color].base : '#7c8494';
     shapePath(ctx, bay.shape, x, y, size * 0.26);
     ctx.fillStyle = bay.color ? col + '33' : 'rgba(124,132,148,0.15)'; ctx.fill();
@@ -7144,11 +7170,15 @@ const SHAPE_LOOK = {
 /** Drawing for a twins-and-spaces game; look draws a car's thing and a space's outline (Formos and Pictures). */
 function shapeHooks(game, look = SHAPE_LOOK) {
   const n = game.lv.bays.length, twins = game.lv.bays[0].kind === 'free' || !!game.lv.pairs; // spaces in pairs
-  const perRow = twins ? 4 : n <= 3 ? n : Math.ceil(n / 2), rows = Math.ceil(n / perRow); // two pairs a row; spaces in one row, or two even rows
+  // all the spaces in one row when the screen is wide enough for roomy spaces (a tablet); else two pairs a row
+  const ROOMY = 64;
+  let perRow = twins ? 4 : n <= 3 ? n : Math.ceil(n / 2), rows = Math.ceil(n / perRow);
   const H = {
     noQueue: true,
     picCentre: true,
     layoutTop(r, L, W) {
+      const one = Math.min(84, (W - 16) / (n + (twins ? (n / 2 - 1) * 0.35 : 0)));
+      perRow = one >= ROOMY ? n : twins ? 4 : n <= 3 ? n : Math.ceil(n / 2); rows = Math.ceil(n / perRow);
       L.spotsY = L.queueY + 8;
       const gaps = twins ? (perRow / 2 - 1) * 0.35 : 0; // a little space between pairs
       L.shSlot = Math.min(84, (W - 16) / (perRow + gaps));
@@ -7249,7 +7279,7 @@ function startShapes(app, n) {
   app.shapes = game;
   app.nextKids = shapeHooks(game);
   app.startGame(lv, 'shapes', n);
-  game.st = app.st;
+  game.setup(app.st);
   for (const vc of app.renderer.vis.cars) vc.pic = lv.shapes[vc.i];
   app.refreshHud();
 }
@@ -7293,9 +7323,9 @@ registerKidsMode('shapes', {
 });
 
 // ---- pictures.js ----
-// Pictures: Formos with pictures from the word games instead of shapes. Always pairs of spaces: first a car is
-// already parked in the left one (find its twin), then a sign shows the picture, then only its shadow, and at the
-// end decoys that look alike.
+// Pictures: Formos with pictures from the word games instead of shapes, on the very same steps: pairs of spaces,
+// first park both twins, then a car is already parked on the left, then a sign shows the picture, then only its
+// shadow, and at the end decoys that look alike.
 // The rules and drawing are Formos's own (shapes.js). Our own design for CarSorter.
 
 /** Pictures that read well small, in groups of look-alikes (the last step's decoys come from a space's own group). */
@@ -7315,63 +7345,43 @@ const PIC_ALL = PIC_GROUPS.flat();
 const PIC_EASY = ['🐱', '🐶', '🐮', '🐷', '🍎', '🍌', '🚗', '🚂', '⚽', '🎈', '🐸', '🐘', '🦁', '🐟', '☀️', '⭐', '❤️', '🏠'];
 const PIC_COLS = ['r', 'b', 'y', 'g', 'p'];
 
-/**
- * Steps. Every level is pairs of spaces with "=" between them; the left space of each pair shows what goes beside it:
- * left 'car' a car already parked there · 'pic' a sign with the picture · 'shadow' a sign with only its dark outline.
- * colours 'pairs' each pair its own colour (colour helps) · 'one' all one colour · 'mixed' any colours.
- * decoys: extra cars that go nowhere, 'other' pictures from other groups · 'alike' from a sign's own group.
- */
-const PIC_STEPS = [
-  { from: 1, pairs: 2, left: 'car', colours: 'pairs', decoys: 0 },
-  { from: 5, pairs: 3, left: 'car', colours: 'one', decoys: 1, like: 'other' },
-  { from: 10, pairs: 3, left: 'pic', colours: 'mixed', decoys: 1, like: 'other' },
-  { from: 16, pairs: 4, left: 'pic', colours: 'mixed', decoys: 2, like: 'other' },
-  { from: 23, pairs: 3, left: 'shadow', colours: 'mixed', decoys: 2, like: 'other' },
-  { from: 31, pairs: 4, left: 'shadow', colours: 'mixed', decoys: 3, like: 'alike' },
-];
-function picStep(n) { let s = 1; PIC_STEPS.forEach((x, i) => { if (n >= x.from) s = i + 1; }); return s; }
+/** The steps are Shapes's own (PAIR_STEPS in shapes.js): the same task at the same level number. */
+const PIC_STEPS = PAIR_STEPS;
+const picStep = pairStep;
 const picGroupOf = p => PIC_GROUPS.findIndex(g => g.includes(p));
 
-/**
- * Level n: deterministic. Same level format as Formos: bays in fill order, shapes = each car's picture;
- * lv.parked lists the cars already in their spaces at the start.
- */
+/** Level n: deterministic. Same level format as Formos: bays in fill order, shapes = each car's picture. */
 function generatePicLevel(n) {
-  const step = picStep(n), S = PIC_STEPS[step - 1];
-  for (let attempt = 0; attempt < 60; attempt++) {
+  const step = pairStep(n), S = PAIR_STEPS[step - 1];
+  for (let attempt = 0; attempt < 80; attempt++) {
     const r = shapeRng(52711 + n * 7919 + attempt * 104729);
     const cols = shapeShuffle(r, PIC_COLS.slice());
-    const colour = k => (S.colours === 'pairs' ? cols[k] : S.colours === 'one' ? cols[0] : cols[Math.floor(r() * cols.length)]);
-    // pictures from different groups, so each pair is clearly its own thing (easy ones while a car shows the way)
-    const groups = shapeShuffle(r, PIC_GROUPS.map((_, k) => k));
-    const want = S.left === 'car'
-      ? shapeShuffle(r, PIC_EASY.slice()).filter((p, k, a) => a.findIndex(q => picGroupOf(q) === picGroupOf(p)) === k).slice(0, S.pairs)
-      : groups.slice(0, S.pairs).map(g => shapeShuffle(r, PIC_GROUPS[g].slice())[0]);
-    const items = want.map((shape, k) => ({ shape, color: colour(k) }));
-    const used = new Set(want), wantGroups = want.map(picGroupOf);
+    // one picture from each of different groups (easy ones while twins are matched), so each pair is its own thing
+    const easy = S.left === 'free' || S.left === 'car';
+    const want = (easy ? shapeShuffle(r, PIC_EASY.slice()) : shapeShuffle(r, PIC_GROUPS.map(g => shapeShuffle(r, g.slice())[0])))
+      .filter((p, k, a) => a.findIndex(q => picGroupOf(q) === picGroupOf(p)) === k).slice(0, S.pairs)
+      .map((shape, k) => ({
+        shape,
+        color: S.help === 'col' ? cols[k] : S.help === 'one' ? cols[0] : S.help === 'both' ? cols[k % 2] : cols[Math.floor(r() * cols.length)],
+      }));
+    const used = new Set(want.map(w => w.shape)), groups = want.map(w => picGroupOf(w.shape));
+    const decoys = [];
     for (let k = 0; k < S.decoys; k++) {
-      const pool = S.like === 'alike' ? PIC_GROUPS[wantGroups[k % want.length]] : PIC_ALL.filter(p => !wantGroups.includes(picGroupOf(p)));
+      if (S.help === 'both' && k === 0) { // the same picture in another colour: the colour has to match too
+        const w = want[Math.floor(r() * want.length)];
+        decoys.push({ shape: w.shape, color: cols.find(c => !want.some(v => v.shape === w.shape && v.color === c)) });
+        continue;
+      }
+      const pool = S.tricky ? PIC_GROUPS[groups[k % groups.length]] : PIC_ALL.filter(p => !groups.includes(picGroupOf(p)));
       const pick = shapeShuffle(r, pool.filter(p => !used.has(p)))[0];
       if (!pick) break;
       used.add(pick);
-      items.push({ shape: pick, color: colour(k) });
+      decoys.push({ shape: pick, color: S.help === 'one' ? cols[0] : cols[Math.floor(r() * cols.length)] });
     }
-    if (items.length < S.pairs + S.decoys) continue;
-    const placed = shapePlace(r, shapeShuffle(r, items.slice()));
-    if (!placed) continue;
-    placed.forEach((c, i) => { c.i = i; });
-    const bays = [], parked = [];
-    if (S.left === 'car') {
-      // the parked twins: one more car of each pair's own picture and colour, kept off the lot (it starts in its space)
-      want.forEach((shape, k) => {
-        const twin = placed.find(c => c.shape === shape), i = placed.length;
-        placed.push({ x: 0, y: 0, dir: 0, len: 2, color: twin.color, shape, i });
-        parked.push([i, bays.length]);
-        bays.push({ kind: 'given', car: i }, { kind: 'twin' });
-      });
-    } else {
-      for (const shape of want) bays.push({ kind: 'sign', shape, show: S.left }, { kind: 'shape', shape, color: null, plain: true });
-    }
+    if (decoys.length < S.decoys) continue;
+    const built = pairLevel(r, S, want, decoys, () => ({ show: S.left === 'sign' ? 'pic' : 'shadow' }), () => null);
+    if (!built) continue;
+    const { placed, bays, parked } = built;
     const lv = {
       kind: 'pics', n, step, w: 5, h: 7, s: bays.length, c: encodeCars(placed), q: '', paced: 1,
       bays, parked, pairs: 1, shapes: placed.map(c => c.shape),
@@ -7482,6 +7492,8 @@ const RB_ABS = ['gU', 'gR', 'gD', 'gL'];
 /** Robot moves: forward one square, turn left / right where it stands. */
 const RB_MOVES = ['F', 'L', 'R'];
 /** Repeat cards: go in front of the card they repeat. */
+/** The robot's size in the bay, as a share of the squares' size: the same small car it is on the squares (0.92 of a square long). */
+const RB_SPOT_K = 0.92 / 1.6;
 const RB_REPEATS = ['x3', 'x4']; // ×2 would save nothing: the repeat card takes a space itself
 /** Cards a repeat card can repeat (stopping, picking up and dropping off happen once). */
 const RB_REPEATABLE = [...RB_ABS, ...RB_MOVES];
@@ -7557,7 +7569,7 @@ function robotRun(lv, prog) {
   let s = { ...lv.start, picked: 0, dropped: 0, stopped: false };
   for (const mv of robotExpand(prog)) {
     const r = robotBeat(lv, blocked, s, mv.m);
-    if (r.fail) return { steps, result: r.fail, card: mv.card };
+    if (r.fail) return { steps, result: r.fail, card: mv.card, move: mv.m }; // move: the card that couldn't be done
     s = r.s;
     steps.push({ ...s, ...mv, pick: r.pick, drop: r.drop });
     if (r.exit) return { steps, result: 'exit', card: mv.card };
@@ -7806,7 +7818,15 @@ function robotHooks(game) {
     /** The robot (and the moving car) is a small car that fits one square of the car park. */
     robotK: r => (r.L.cs * 0.92) / carDims(r.L.cs, 2).L,
     plainLot: vc => vc.i !== 0, // parked cars show no arrows: they never move
+    // the bay is sized to the robot as it drives on the squares, so it parks without growing or shrinking
+    bayHeight(r, L, cs) { L.spotsH = Math.round(cs * 0.92 + 30); },
+    bayWidthCs(r, L) { return (L.slotW - 14) / (0.64 * RB_SPOT_K); },
+    bayRect(r, i) {
+      const L = r.L, cs = L.cs, w = Math.min(L.slotW - 6, Math.round(0.64 * RB_SPOT_K * cs + 0.3 * cs + 14));
+      return { x: L.spotsX0 + i * L.slotW + 3 + (L.slotW - 6 - w) / 2, y: L.spotsY + 4, w, h: L.spotsH - 8 };
+    },
     layoutDone(r, L) { // the screen changed size while the robot waits at the start: keep it on its square
+      L.spotCs = L.cs * RB_SPOT_K; // the robot's size in the bay is its size on the squares
       const vc = r.vis && r.vis.cars[0];
       if (!vc || vc.mode !== 'fly' || game.running || game.done) return;
       vc.fx = L.lotX + (lv.start.x + 0.5) * L.cs; vc.fy = L.lotY + (lv.start.y + 0.5) * L.cs; vc.fk = (L.cs * 0.92) / carDims(L.cs, 2).L;
@@ -7943,10 +7963,19 @@ function robotPanel(app) {
       k++;
     } else slots += items[k].html;
   }
-  const tray = g.kinds().map(k => `<button class="rbCard rbTray${RB_KIND[k]}" data-k="${k}">${robotIcon(k)}</button>`).join('');
+  const kinds = g.kinds(), card = k => `<button class="rbCard rbTray${RB_KIND[k]}" data-k="${k}">${robotIcon(k)}</button>`;
   const side = lv.debug ? `<button class="rbDel rbReset" aria-label="${t('robotReset')}">↺</button>` : `<button class="rbDel" aria-label="${t('robotDel')}">⌫</button>`;
+  const play = `<button class="rbPlay${lv.debug && g.edits ? ' pulse' : ''}" aria-label="${t('robotPlay')}">▶</button>`;
+  let row;
+  if (RB_ABS.every(k => kinds.includes(k))) {
+    // screen arrows sit like a joystick: up on top, left on the left…, STOP in the middle, other cards beside it
+    const at = (k, c) => `<span style="grid-area:${c}">${k ? card(k) : '<i class="rbHub"></i>'}</span>`;
+    const joy = at('gU', '1/2') + at('gL', '2/1') + at(kinds.includes('W') ? 'W' : null, '2/2') + at('gR', '2/3') + at('gD', '3/2');
+    const others = kinds.filter(k => !RB_ABS.includes(k) && k !== 'W');
+    row = `<div class="rbRow rbJoyRow">${others.length ? `<div class="rbSide">${others.map(card).join('')}</div>` : ''}<div class="rbJoy">${joy}</div><div class="rbGoCol">${side}${play}</div></div>`;
+  } else row = `<div class="rbRow">${kinds.map(card).join('')}${side}${play}</div>`;
   el.innerHTML = (lv.debug ? `<div class="rbBug">🐞 ${t(g.edits ? 'robotBugTry' : 'robotBug')}</div>` : '')
-    + `<div class="rbProg">${slots}</div><div class="rbRow">${tray}${side}<button class="rbPlay${lv.debug && g.edits ? ' pulse' : ''}" aria-label="${t('robotPlay')}">▶</button></div>`
+    + `<div class="rbProg">${slots}</div>${row}`
     + (g.sel >= 0 ? `<div class="rbPop"><button data-a="del" aria-label="${t('robotDel')}">🗑</button><button data-a="ins" aria-label="${t('robotIns')}"${g.prog.length >= lv.slots ? ' disabled' : ''}>➕</button></div>` : '');
   const redraw = () => { sfx('click'); robotPanel(app); };
   el.querySelectorAll('.rbProg .rbSlot').forEach(b => {
@@ -8024,13 +8053,22 @@ async function robotGo(app) {
   if (!alive()) return;
   lit(); document.querySelectorAll('#kidsPanel .rbCount').forEach(e => { e.textContent = ''; });
   if (res.result === 'exit') return robotArrive(app);
-  // it went wrong: a bump (or a shake), the card turns red, then everything goes back to the start
-  const d = Math.round((((vc.fang / (Math.PI / 2)) % 4) + 4) % 4), bump = res.result === 'car' || res.result === 'curb';
-  sfx('refuse'); vibrate(bump ? [30, 30, 30] : 15);
-  if (bump) await anim(0.35, p => { const k = Math.sin(p * Math.PI) * L.cs * 0.22; vc.fx = x0 + RB_DX[d] * k; vc.fy = y0 + RB_DY[d] * k; });
-  const off = { x: 0, y: 0 }; vc.rattle = off;
-  await anim(0.5, p => { off.x = Math.sin(p * Math.PI * 8) * (1 - p) * L.cs * 0.08; });
-  vc.rattle = null;
+  // it went wrong. Blocked: it turns to face where the arrow wanted to go, then gently tries that way a few times
+  // (no crash, nothing fun to do on purpose). Anything else: a little shake. The card turns red, then back to the start.
+  const bump = res.result === 'car' || res.result === 'curb';
+  if (bump && RB_ABS.includes(res.move)) {
+    const ta = turnTo(a0, RB_ABS.indexOf(res.move) * Math.PI / 2);
+    if (Math.abs(ta - a0) > 0.01) { await anim(0.22, p => { vc.fang = a0 + (ta - a0) * robotEase(p); }); a0 = ta; }
+  }
+  const d = Math.round((((vc.fang / (Math.PI / 2)) % 4) + 4) % 4);
+  sfx('refuse'); vibrate(15);
+  if (bump) await anim(0.9, p => { const k = Math.abs(Math.sin(p * Math.PI * 3)) * (1 - p * 0.3) * L.cs * 0.13; vc.fx = x0 + RB_DX[d] * k; vc.fy = y0 + RB_DY[d] * k; });
+  else {
+    const off = { x: 0, y: 0 }; vc.rattle = off;
+    await anim(0.5, p => { off.x = Math.sin(p * Math.PI * 8) * (1 - p) * L.cs * 0.08; });
+    vc.rattle = null;
+  }
+  vc.fx = x0; vc.fy = y0;
   if (!alive()) return;
   g.bad = res.card; g.running = false; robotPanel(app); app.refreshHud();
   await new Promise(done => setTimeout(done, 700));
@@ -8086,7 +8124,15 @@ async function robotArrive(app) {
   }
 }
 
-function robotTap() { /* the robot only moves by its program */ }
+/** Tapping the robot car starts it, just like ▶ (with an empty program the program strip nudges). */
+function robotTap(app, x, y) {
+  const g = app.robot, r = app.renderer;
+  if (!g || !r || !r.L || g.running || g.done) return;
+  const vc = r.vis.cars[0];
+  if (!vc || vc.mode !== 'fly' || Math.hypot(x - vc.fx, y - vc.fy) > r.L.cs * 0.75) return;
+  if (!g.prog.length) { robotNudge(document.getElementById('kidsPanel')); return; }
+  robotGo(app);
+}
 
 function robotLevelList(app) {
   const p = kidsProgress('robot'), now = robotControls();
