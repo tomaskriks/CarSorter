@@ -4124,9 +4124,9 @@ class Renderer {
     if (!(this.kids && this.kids.noQueue)) this.drawQueue(ctx, now);
     // moving cars on top
     for (const vc of V.cars) if (vc.mode === 'fly' || vc.mode === 'leave') {
-      const base = vc.mode === 'leave' ? L.spotCs : L.cs;
+      const base = vc.mode === 'leave' ? L.spotCs : L.cs, rx = vc.rattle ? vc.rattle.x : 0, ry = vc.rattle ? vc.rattle.y || 0 : 0;
       this.drawShadow(vc, vc.fx, vc.fy, vc.fang, base, vc.fk, vc.lifted || 0);
-      this.drawCar(vc, vc.fx, vc.fy, vc.fang, base, vc.fk, vc.mode === 'leave' ? 'spot' : 'lot');
+      this.drawCar(vc, vc.fx + rx, vc.fy + ry, vc.fang, base, vc.fk, vc.mode === 'leave' ? 'spot' : 'lot');
     }
     for (const f of this.flyers) {
       const vc = V.cars[f.car];
@@ -7900,6 +7900,7 @@ function robotHooks(game) {
     drawOver(r, ctx, now) {
       const L = r.L, V = game.view, vc = r.vis.cars[0];
       if (!vc || vc.mode !== 'fly') return;
+      if (V.brake || V.door) robotCarFx(ctx, vc, L.cs, V);
       // passengers riding along: heads over the robot
       let k = 0;
       lv.people.forEach((q, i) => { if (V.picked.has(i) && !V.dropped.has(i) && !(V.hop && V.hop.i === i)) { drawHead(ctx, vc.fx + (k - 0.5) * L.cs * 0.16, vc.fy, L.cs * 0.09, q.color); k++; } });
@@ -7911,6 +7912,41 @@ function robotHooks(game) {
     event() { return 0; },
   };
   return H;
+}
+
+/**
+ * What the robot does, drawn on the car itself so it's seen without looking at the cards: brake lights (two at
+ * the back corners and one in the rear window) for STOP, and a door swinging open for passengers.
+ */
+function robotCarFx(ctx, vc, cs, V) {
+  const { W, L } = carDims(cs, 2), k = vc.fk, w = W * k, l = L * k;
+  ctx.save();
+  ctx.translate(vc.fx + (vc.rattle ? vc.rattle.x : 0), vc.fy + (vc.rattle ? vc.rattle.y : 0)); ctx.rotate(vc.fang); // car facing up: the back is +y
+  if (V.brake) {
+    const lamp = (x, y, R) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, R * 3.2);
+      g.addColorStop(0, `rgba(255,40,30,${0.9 * V.brake})`); g.addColorStop(0.45, `rgba(255,30,20,${0.45 * V.brake})`); g.addColorStop(1, 'rgba(255,30,20,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(230,20,20,${V.brake})`; ctx.strokeStyle = `rgba(120,0,0,${V.brake})`; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = `rgba(255,220,210,${V.brake})`; ctx.beginPath(); ctx.arc(x - R * 0.3, y - R * 0.3, R * 0.35, 0, Math.PI * 2); ctx.fill();
+    };
+    const R = cs * 0.07;
+    lamp(-w * 0.38, l * 0.45, R); lamp(w * 0.38, l * 0.45, R); lamp(0, l * 0.3, R * 0.85);
+  }
+  if (V.door && V.door.open > 0) {
+    const s = V.door.s, o = V.door.open, hx = s * w * 0.5, hy = -l * 0.16, len = l * 0.42, th = cs * 0.085;
+    ctx.fillStyle = `rgba(20,26,38,${0.8 * o})`; // the open doorway
+    rrect(ctx, s > 0 ? hx - th : hx, hy, th, len, th / 2); ctx.fill();
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(-s * o * 1.0); // the door, hinged at its front edge, swings out
+    const dx = s > 0 ? 0 : -th;
+    ctx.fillStyle = PALETTE[vc.color].base; ctx.strokeStyle = 'rgba(20,26,38,0.8)'; ctx.lineWidth = 1.8;
+    rrect(ctx, dx, 0, th, len, th * 0.4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(170,215,240,0.95)'; rrect(ctx, dx + th * 0.22, len * 0.1, th * 0.56, len * 0.42, th * 0.2); ctx.fill(); // its window
+    ctx.fillStyle = 'rgba(20,26,38,0.7)'; rrect(ctx, dx + th * 0.3, len * 0.62, th * 0.4, len * 0.14, th * 0.15); ctx.fill(); // the handle
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 // ---------- in the app ----------
@@ -7941,7 +7977,7 @@ function robotPlace(app) {
   vc.mode = 'fly'; vc.fk = r.kids.robotK(r); vc.lifted = 0;
   vc.fx = L.lotX + (lv.start.x + 0.5) * L.cs; vc.fy = L.lotY + (lv.start.y + 0.5) * L.cs; vc.fang = lv.start.d * Math.PI / 2;
   vc.rattle = null;
-  g.view.picked.clear(); g.view.dropped.clear(); g.view.hop = null;
+  g.view.picked.clear(); g.view.dropped.clear(); g.view.hop = null; g.view.brake = 0; g.view.door = null;
 }
 
 function robotPanel(app) {
@@ -8036,17 +8072,27 @@ async function robotGo(app) {
     }
     if (s.m === 'F' || RB_ABS.includes(s.m)) { sfx('pop'); await anim(0.42, p => { const q = robotEase(p); vc.fx = x0 + (tx - x0) * q; vc.fy = y0 + (ty - y0) * q; }); }
     else if (s.m === 'L' || s.m === 'R') { const ta = a0 + (s.m === 'L' ? -1 : 1) * Math.PI / 2; await anim(0.32, p => { vc.fang = a0 + (ta - a0) * robotEase(p); }); a0 = ta; }
-    else if (s.m === 'W') { // brakes: a little dip, and a stop sign it stopped at nods
+    else if (s.m === 'W') { // brakes: the red brake lights come on, with a little dip
       if (s.stopped) sfx('pop');
-      await anim(0.5, p => { vc.rattle = { x: 0, y: Math.sin(p * Math.PI) * L.cs * 0.06 }; }); vc.rattle = null;
+      await anim(0.8, p => { V.brake = Math.min(1, p * 6, (1 - p) * 5); vc.rattle = { x: 0, y: Math.sin(Math.min(1, p * 1.6) * Math.PI) * L.cs * 0.05 }; });
+      vc.rattle = null; V.brake = 0;
     }
-    else if (s.m === 'P' || s.m === 'D') { // someone hops in, or out to their house
+    else if (s.m === 'P' || s.m === 'D') { // a door opens on the passenger's side, someone hops in (or out to their house), it shuts
       const q = lv.people[s.pick ?? s.drop], home = s.drop != null, c = cell(q.x, q.y);
-      V.hop = home ? { i: s.drop, in: false, x0: vc.fx, y0: vc.fy, x1: cell(q.dest.x, q.dest.y).x, y1: cell(q.dest.x, q.dest.y).y - L.cs * 0.2, t0: r.now } : { i: s.pick, in: true, x0: c.x, y0: c.y - L.cs * 0.25, x1: vc.fx, y1: vc.fy, t0: r.now };
-      sfx(home ? 'full' : 'pop');
+      const hop = home ? { i: s.drop, in: false, x0: vc.fx, y0: vc.fy, x1: cell(q.dest.x, q.dest.y).x, y1: cell(q.dest.x, q.dest.y).y - L.cs * 0.2 } : { i: s.pick, in: true, x0: c.x, y0: c.y - L.cs * 0.25, x1: vc.fx, y1: vc.fy };
+      // which side: towards the person (or their house), in the car's own frame; right if straight ahead or behind
+      const ox = home ? hop.x1 - vc.fx : hop.x0 - vc.fx, oy = home ? hop.y1 - vc.fy : hop.y0 - vc.fy;
+      const lx = ox * Math.cos(vc.fang) + oy * Math.sin(vc.fang);
+      V.door = { s: lx < -L.cs * 0.05 ? -1 : 1, open: 0 };
+      sfx('pop');
+      await anim(0.25, p => { V.door.open = robotEase(p); });
+      V.hop = { ...hop, t0: r.now }; sfx(home ? 'full' : 'pop');
       await anim(0.48, p => mv(robotEase(p)));
       if (home) V.dropped.add(s.drop); else V.picked.add(s.pick);
       V.hop = null;
+      await anim(0.25, p => { vc.rattle = { x: 0, y: Math.sin(p * Math.PI) * L.cs * 0.04 }; }); vc.rattle = null; // the car bounces as they sit down / step out
+      await anim(0.22, p => { V.door.open = 1 - robotEase(p); });
+      V.door = null;
     }
     x0 = vc.fx; y0 = vc.fy;
   }
